@@ -1,0 +1,344 @@
+import type {
+  DeviceContext,
+  DeviceModel,
+  PortInfo,
+} from "../device";
+import type { EthernetFrame, Ipv4Packet } from "../frame";
+import { ArpAgent } from "../net/arp";
+import { Rib, inSubnet, networkOf } from "../net/rib";
+import type { RouteVia } from "../net/rib";
+import type { Ipv4, Ipv4Prefix, Mac, PortId } from "../types";
+import { deriveMac } from "../types";
+import { DEFAULT_TTL } from "./pc";
+
+/** Default number of router ports. */
+export const ROUTER_PORT_COUNT = 4;
+
+const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
+
+/** JSON-serializable snapshot of a router's state. */
+export interface RouterState {
+  kind: "router";
+  hostname: string;
+  interfaces: { port: PortId; ip: Ipv4 | null; mask: Ipv4 | null; up: boolean }[];
+  routes: { prefix: Ipv4Prefix; via: string }[];
+}
+
+/** Per-interface configuration. */
+interface IfaceCfg {
+  ip: Ipv4 | null;
+  mask: Ipv4 | null;
+  up: boolean;
+}
+
+/** An IPv4 packet waiting for its next hop's ARP resolution. */
+interface PendingSend {
+  outPort: PortId;
+  pkt: Ipv4Packet;
+}
+
+/** Egress decision for an IPv4 packet. */
+interface Egress {
+  outPort: PortId;
+  arpTarget: Ipv4;
+}
+
+/**
+ * A Layer-3 router: per-port interfaces (each with its own MAC), a RIB
+ * with longest-prefix match, ICMP echo answering for its own addresses,
+ * TTL-decrementing forwarding, and ARP resolution of next hops.
+ *
+ * The interface map is keyed by EXACT `PortId` — P2 subinterfaces extend
+ * the key space to `${port}.${vlan}`, so lookups stay exact-name only.
+ */
+export class Router implements DeviceModel {
+  readonly id: string;
+  readonly kind = "router" as const;
+  readonly ports: PortInfo[];
+  hostname: string;
+
+  private ctx: DeviceContext | null = null;
+  private arpAgent: ArpAgent | null = null;
+  private rib = new Rib();
+  private readonly ifaces = new Map<PortId, IfaceCfg>();
+  private readonly statics: { prefix: Ipv4Prefix; via: RouteVia }[] = [];
+  private readonly pending = new Map<Ipv4, PendingSend[]>();
+  private readonly macs = new Map<PortId, Mac>();
+
+  constructor(id: string, portCount: number = ROUTER_PORT_COUNT) {
+    this.id = id;
+    this.hostname = id;
+    this.ports = Array.from({ length: portCount }, (_, i) => ({
+      id: `Gi0/${i}`,
+    }));
+  }
+
+  /** Configure `port` (exact name). Unspecified fields keep their value. */
+  setInterface(
+    port: PortId,
+    cfg: { ip?: Ipv4; mask?: Ipv4; up?: boolean },
+  ): void {
+    const cur = this.ifaces.get(port) ?? { ip: null, mask: null, up: true };
+    this.ifaces.set(port, {
+      ip: cfg.ip !== undefined ? cfg.ip : cur.ip,
+      mask: cfg.mask !== undefined ? cfg.mask : cur.mask,
+      up: cfg.up !== undefined ? cfg.up : cur.up,
+    });
+    this.rebuildRib();
+  }
+
+  /** Add (or replace) a static route. */
+  addStaticRoute(prefix: Ipv4Prefix, via: RouteVia): void {
+    const rec = { prefix, via };
+    const i = this.statics.findIndex((r) => r.prefix === prefix);
+    if (i >= 0) this.statics[i] = rec;
+    else this.statics.push(rec);
+    this.rebuildRib();
+  }
+
+  attach(ctx: DeviceContext): void {
+    this.ctx = ctx;
+    this.arpAgent = new ArpAgent({
+      now: () => ctx.now(),
+      localMac: (ip) => this.macForIp(ip),
+      sendTo: (port, pkt) => {
+        // The sending interface stamps its identity onto ARP requests;
+        // replies are already fully formed by the agent. (Task 4
+        // carry-forward: requests leave the agent with empty
+        // senderMac/senderIp and would fail to resolve unstamped.)
+        if (!pkt.senderMac) pkt.senderMac = this.macOf(port);
+        if (!pkt.senderIp) pkt.senderIp = this.ifaces.get(port)?.ip ?? "0.0.0.0";
+        const dstMac =
+          pkt.op === "request" ? BROADCAST_MAC : (pkt.targetMac ?? BROADCAST_MAC);
+        ctx.send(port, {
+          kind: "ethernet",
+          srcMac: this.macOf(port),
+          dstMac,
+          vlan: null,
+          forwardCount: 0,
+          payload: pkt,
+        });
+      },
+      onResolved: (ip, mac) => {
+        if (mac === null) return;
+        const waiting = this.pending.get(ip);
+        if (!waiting) return;
+        this.pending.delete(ip);
+        for (const w of waiting) this.emit(w.outPort, mac, w.pkt);
+      },
+    });
+  }
+
+  onFrame(port: PortId, frame: EthernetFrame): void {
+    if (frame.dstMac !== this.macOf(port) && frame.dstMac !== BROADCAST_MAC) {
+      return;
+    }
+    const p = frame.payload;
+    if (p.kind === "arp") {
+      this.arpAgent?.onArpPacket(port, p);
+      return;
+    }
+    const localIp = this.ipOf(p.dst);
+    if (localIp !== null) {
+      this.answerEcho(p, localIp);
+      return;
+    }
+    this.forward(p);
+  }
+
+  onLinkState(_port: PortId, _up: boolean): void {
+    // Link state does not affect the model's routing decisions here.
+  }
+
+  getState(): RouterState {
+    const interfaces = this.interfaceList();
+    const routes: { prefix: Ipv4Prefix; via: string }[] = [];
+    for (const iface of interfaces) {
+      if (iface.ip !== null && iface.mask !== null) {
+        routes.push({
+          prefix: networkOf(iface.ip, iface.mask),
+          via: `directly connected, ${iface.port}`,
+        });
+      }
+    }
+    for (const r of this.statics) {
+      routes.push({
+        prefix: r.prefix,
+        via:
+          "nextHop" in r.via ? `via ${r.via.nextHop}` : `via ${r.via.outPort}`,
+      });
+    }
+    return {
+      kind: "router",
+      hostname: this.hostname,
+      interfaces,
+      routes,
+    };
+  }
+
+  /** Forward a transit packet: route, decrement TTL, resolve, re-send. */
+  private forward(pkt: Ipv4Packet): void {
+    const route = this.rib.lookup(pkt.dst);
+    if (route === null) {
+      this.ctx?.log("no route to " + pkt.dst);
+      return;
+    }
+    const ttl = pkt.ttl - 1;
+    if (ttl <= 0) {
+      this.ctx?.log("ttl expired");
+      return;
+    }
+    const egress = this.egressOf(route.via, pkt.dst);
+    if (egress === null) {
+      this.ctx?.log("no route to " + pkt.dst);
+      return;
+    }
+    this.sendIp(egress.outPort, egress.arpTarget, { ...pkt, ttl });
+  }
+
+  /**
+   * Route a locally originated packet. Unlike `forward`, the TTL is not
+   * decremented: the packet goes on the wire with the TTL it was built
+   * with, like a host's.
+   */
+  private routeOut(pkt: Ipv4Packet): void {
+    const route = this.rib.lookup(pkt.dst);
+    if (route === null) {
+      this.ctx?.log("no route to " + pkt.dst);
+      return;
+    }
+    const egress = this.egressOf(route.via, pkt.dst);
+    if (egress === null) {
+      this.ctx?.log("no route to " + pkt.dst);
+      return;
+    }
+    this.sendIp(egress.outPort, egress.arpTarget, pkt);
+  }
+
+  /** Answer an ICMP echo request addressed to `localIp`. */
+  private answerEcho(req: Ipv4Packet, localIp: Ipv4): void {
+    this.routeOut({
+      kind: "ipv4",
+      src: localIp,
+      dst: req.src,
+      ttl: DEFAULT_TTL,
+      proto: "icmp",
+      payload: {
+        kind: "icmp-echo",
+        id: req.payload.id,
+        seq: req.payload.seq,
+      },
+    });
+  }
+
+  /**
+   * The output port and ARP target for `via`: the next hop itself when
+   * the route names one (found on-subnet across the interfaces), or `dst`
+   * when the route points straight out a port.
+   */
+  private egressOf(via: RouteVia, dst: Ipv4): Egress | null {
+    if ("nextHop" in via) {
+      const outPort = this.portContaining(via.nextHop);
+      return outPort === null ? null : { outPort, arpTarget: via.nextHop };
+    }
+    return { outPort: via.outPort, arpTarget: dst };
+  }
+
+  /** Put `pkt` on `outPort` once `arpTarget`'s MAC is known. */
+  private sendIp(outPort: PortId, arpTarget: Ipv4, pkt: Ipv4Packet): void {
+    const mac = this.arpAgent?.lookup(arpTarget) ?? null;
+    if (mac !== null) {
+      this.emit(outPort, mac, pkt);
+      return;
+    }
+    let queue = this.pending.get(arpTarget);
+    if (!queue) {
+      queue = [];
+      this.pending.set(arpTarget, queue);
+    }
+    queue.push({ outPort, pkt });
+    this.arpAgent?.resolve(outPort, arpTarget);
+  }
+
+  /** Put an IPv4 packet on the wire as a fresh Ethernet frame. */
+  private emit(outPort: PortId, dstMac: Mac, pkt: Ipv4Packet): void {
+    this.ctx?.send(outPort, {
+      kind: "ethernet",
+      srcMac: this.macOf(outPort),
+      dstMac,
+      vlan: null,
+      forwardCount: 0,
+      payload: pkt,
+    });
+  }
+
+  /** Rebuild the RIB from the interface table and static routes. */
+  private rebuildRib(): void {
+    const rib = new Rib();
+    for (const [port, cfg] of this.ifaces) {
+      if (cfg.ip !== null && cfg.mask !== null) {
+        rib.addConnected(networkOf(cfg.ip, cfg.mask), port);
+      }
+    }
+    for (const r of this.statics) {
+      rib.addStatic(r.prefix, r.via);
+    }
+    this.rib = rib;
+  }
+
+  /** All interface rows: the ports, then any extra configured keys. */
+  private interfaceList(): RouterState["interfaces"] {
+    const seen = new Set<PortId>();
+    const rows: RouterState["interfaces"] = [];
+    for (const p of this.ports) {
+      seen.add(p.id);
+      const cfg = this.ifaces.get(p.id);
+      rows.push({
+        port: p.id,
+        ip: cfg?.ip ?? null,
+        mask: cfg?.mask ?? null,
+        up: cfg?.up ?? true,
+      });
+    }
+    for (const [port, cfg] of this.ifaces) {
+      if (seen.has(port)) continue;
+      rows.push({ port, ip: cfg.ip, mask: cfg.mask, up: cfg.up });
+    }
+    return rows;
+  }
+
+  /** The MAC of `port`, derived deterministically from the ids. */
+  private macOf(port: PortId): Mac {
+    let mac = this.macs.get(port);
+    if (mac === undefined) {
+      mac = deriveMac(this.id, port);
+      this.macs.set(port, mac);
+    }
+    return mac;
+  }
+
+  /** The MAC of the interface owning `ip`, or null when it is not ours. */
+  private macForIp(ip: Ipv4): Mac | null {
+    for (const [port, cfg] of this.ifaces) {
+      if (cfg.ip === ip) return this.macOf(port);
+    }
+    return null;
+  }
+
+  /** `ip` when it is one of our interface addresses, else null. */
+  private ipOf(ip: Ipv4): Ipv4 | null {
+    for (const cfg of this.ifaces.values()) {
+      if (cfg.ip === ip) return cfg.ip;
+    }
+    return null;
+  }
+
+  /** The port whose configured subnet contains `ip`, or null. */
+  private portContaining(ip: Ipv4): PortId | null {
+    for (const [port, cfg] of this.ifaces) {
+      if (cfg.ip === null || cfg.mask === null) continue;
+      if (inSubnet(ip, cfg.ip, cfg.mask)) return port;
+    }
+    return null;
+  }
+}
