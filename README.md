@@ -15,8 +15,8 @@ npm test       # run the test suite (Vitest)
 P0 + P1 are done. What works today:
 
 - **3D sandbox** — place PCs, switches, and routers on a 3D floor, cable them port to port, and remove devices and cables.
-- **IOS-like CLI on every device** — user/privileged/config/interface modes (`enable`, `configure terminal`, `interface ...`, `end`), `hostname`, and `show` commands.
-- **Ping** — `ping` from any device's CLI, with pinned IOS-style output.
+- **IOS-like CLI on every device** — the full user/privileged/config/interface ladder on switches and routers (`enable`, `configure terminal`, `interface ...`, `end`), a single-mode CLI on PCs; `hostname` and `show` commands where applicable.
+- **Ping** — `ping` from the PC and router CLIs, with pinned IOS-style output.
 - **Static routing** — per-interface IPv4 addressing on routers (`ip address`), connected and static routes (`ip route <prefix> <nextHop>`), and PC gateways (`ip default-gateway`).
 - **VLAN-less L2 switching** — MAC learning, broadcast/unknown-unicast flooding, and MAC table aging.
 
