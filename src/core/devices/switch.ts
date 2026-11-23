@@ -29,6 +29,12 @@ export interface SwitchState {
  * if that is the ingress port). MAC entries expire lazily on `getState()`
  * and on table lookups.
  */
+/** Per-port admin state and description (not surfaced in SwitchState). */
+interface PortCfg {
+  up: boolean;
+  description: string | null;
+}
+
 export class Switch implements DeviceModel {
   readonly id: string;
   readonly kind = "switch" as const;
@@ -37,6 +43,7 @@ export class Switch implements DeviceModel {
 
   private ctx: DeviceContext | null = null;
   private macTable = new Map<Mac, { port: PortId; expiresAt: number }>();
+  private readonly portCfg = new Map<PortId, PortCfg>();
 
   constructor(id: string, portCount: number = SWITCH_PORT_COUNT) {
     this.id = id;
@@ -46,12 +53,35 @@ export class Switch implements DeviceModel {
     }));
   }
 
+  /**
+   * Configure admin state / description of `port`. Unspecified fields
+   * keep their value. `up: false` gates forwarding in both directions.
+   */
+  setPortConfig(
+    port: PortId,
+    cfg: { up?: boolean; description?: string | null },
+  ): void {
+    const cur = this.portCfg.get(port) ?? { up: true, description: null };
+    this.portCfg.set(port, {
+      up: cfg.up !== undefined ? cfg.up : cur.up,
+      description:
+        cfg.description !== undefined ? cfg.description : cur.description,
+    });
+  }
+
+  /** Per-port admin state and description (defaults: up, no description). */
+  getPortConfig(port: PortId): PortCfg {
+    return this.portCfg.get(port) ?? { up: true, description: null };
+  }
+
   attach(ctx: DeviceContext): void {
     this.ctx = ctx;
   }
 
   onFrame(port: PortId, frame: EthernetFrame): void {
     this.ctx; // ensure attached
+    // Admin-down ingress: frames arriving on a shutdown port are dropped.
+    if (!this.getPortConfig(port).up) return;
     const now = this.ctx?.now() ?? 0;
 
     // Learn source MAC.
@@ -71,9 +101,9 @@ export class Switch implements DeviceModel {
     if (isBroadcast || !known) {
       // Flood: every port except ingress.
       for (const p of this.ports) {
-        if (p.id !== port) outputs.push(p.id);
+        if (p.id !== port && this.getPortConfig(p.id).up) outputs.push(p.id);
       }
-    } else if (known.port !== port) {
+    } else if (known.port !== port && this.getPortConfig(known.port).up) {
       outputs.push(known.port);
     }
 

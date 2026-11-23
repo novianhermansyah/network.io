@@ -9,7 +9,13 @@ import { Rib, inSubnet, networkOf } from "../net/rib";
 import type { RouteVia } from "../net/rib";
 import type { Ipv4, Ipv4Prefix, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
-import { DEFAULT_TTL } from "./pc";
+import {
+  DEFAULT_TTL,
+  PING_COUNT,
+  PING_INTERVAL_MS,
+  PING_TIMEOUT_MS,
+} from "./pc";
+import type { PingJob, PingResult } from "./pc";
 
 /** Default number of router ports. */
 export const ROUTER_PORT_COUNT = 4;
@@ -35,6 +41,26 @@ interface IfaceCfg {
 interface PendingSend {
   outPort: PortId;
   pkt: Ipv4Packet;
+}
+
+/** A running (or finished) router ping. */
+class RouterPingJob implements PingJob {
+  readonly id: number;
+  readonly dst: Ipv4;
+  readonly count: number;
+  readonly result: PingResult = { sent: 0, received: 0, rtts: [] };
+  readonly repliedSeqs = new Set<number>();
+  doneFlag = false;
+
+  constructor(id: number, dst: Ipv4, count: number) {
+    this.id = id;
+    this.dst = dst;
+    this.count = count;
+  }
+
+  get done(): boolean {
+    return this.doneFlag;
+  }
 }
 
 /** Egress decision for an IPv4 packet. */
@@ -64,6 +90,8 @@ export class Router implements DeviceModel {
   private readonly statics: { prefix: Ipv4Prefix; via: RouteVia }[] = [];
   private readonly pending = new Map<Ipv4, PendingSend[]>();
   private readonly macs = new Map<PortId, Mac>();
+  private readonly pingJobs: RouterPingJob[] = [];
+  private nextPingIcmpId = 1;
 
   constructor(id: string, portCount: number = ROUTER_PORT_COUNT) {
     this.id = id;
@@ -71,6 +99,33 @@ export class Router implements DeviceModel {
     this.ports = Array.from({ length: portCount }, (_, i) => ({
       id: `Gi0/${i}`,
     }));
+  }
+
+  /**
+   * Ping `dst`. Echo requests go out every `intervalMs`; each reply is
+   * awaited for `timeoutMs`; the job is done once the last echo's
+   * outcome is final.
+   */
+  ping(
+    dst: Ipv4,
+    opts?: { count?: number; intervalMs?: number; timeoutMs?: number },
+  ): PingJob {
+    const ctx = this.ctx;
+    if (!ctx) {
+      throw new Error(`Router ${this.id} is not attached to an engine`);
+    }
+    const count = opts?.count ?? PING_COUNT;
+    const intervalMs = opts?.intervalMs ?? PING_INTERVAL_MS;
+    const timeoutMs = opts?.timeoutMs ?? PING_TIMEOUT_MS;
+    const job = new RouterPingJob(this.nextPingIcmpId++, dst, count);
+    this.pingJobs.push(job);
+    for (let seq = 0; seq < count; seq++) {
+      ctx.schedule(seq * intervalMs, () => this.sendPingEcho(job, seq));
+    }
+    ctx.schedule((count - 1) * intervalMs + timeoutMs, () => {
+      job.doneFlag = true;
+    });
+    return job;
   }
 
   /** Configure `port` (exact name). Unspecified fields keep their value. */
@@ -145,6 +200,7 @@ export class Router implements DeviceModel {
     }
     const localIp = this.ipOf(p.dst);
     if (localIp !== null) {
+      if (this.consumePingReply(p)) return;
       this.answerEcho(p, localIp);
       return;
     }
@@ -234,6 +290,47 @@ export class Router implements DeviceModel {
         seq: req.payload.seq,
       },
     });
+  }
+
+  /** Send one ping echo request. */
+  private sendPingEcho(job: RouterPingJob, seq: number): void {
+    if (job.doneFlag) return;
+    const route = this.rib.lookup(job.dst);
+    if (route === null) return;
+    const egress = this.egressOf(route.via, job.dst);
+    if (egress === null) return;
+    job.result.sent += 1;
+    const srcIp = this.ifaces.get(egress.outPort)?.ip ?? "0.0.0.0";
+    this.sendIp(egress.outPort, egress.arpTarget, {
+      kind: "ipv4",
+      src: srcIp,
+      dst: job.dst,
+      ttl: DEFAULT_TTL,
+      proto: "icmp",
+      payload: { kind: "icmp-echo", id: job.id, seq },
+    });
+  }
+
+  /**
+   * Try to book `p` as a reply to one of our outstanding pings. Returns
+   * true when the packet is reply-shaped for one of our jobs (even when
+   * too late to count), so it is never answered as a request.
+   */
+  private consumePingReply(p: Ipv4Packet): boolean {
+    for (const job of this.pingJobs) {
+      if (job.id !== p.payload.id || job.dst !== p.src) continue;
+      if (
+        p.payload.seq >= 0 &&
+        p.payload.seq < job.count &&
+        !job.repliedSeqs.has(p.payload.seq) &&
+        !job.doneFlag
+      ) {
+        job.repliedSeqs.add(p.payload.seq);
+        job.result.received += 1;
+      }
+      return true;
+    }
+    return false;
   }
 
   /**

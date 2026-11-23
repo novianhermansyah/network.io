@@ -392,4 +392,92 @@ describe("Switch", () => {
       expect(privIfaces).toContain("Gi0/1");
     });
   });
+
+  describe("interface-level commands", () => {
+    it("interface <name> enters config-if mode on valid port", () => {
+      const sw = new Switch("sw1");
+      const cli = makeSwitchCli(sw);
+      cli.exec("enable");
+      cli.exec("configure terminal");
+      cli.exec("interface Gi0/1");
+      expect(cli.prompt).toBe("sw1(config-if)#");
+    });
+
+    it("interface <name> rejects unknown port with nomatch error", () => {
+      const sw = new Switch("sw1");
+      const cli = makeSwitchCli(sw);
+      cli.exec("enable");
+      cli.exec("configure terminal");
+      const out = cli.exec("interface NoSuchPort");
+      expect(out).toBe("% Invalid input detected at '^' marker.");
+      expect(cli.prompt).toBe("sw1(config)#");
+    });
+
+    it("shutdown gates forwarding through the switch port", () => {
+      const engine = new SimulationEngine();
+      const sw = new Switch("sw1");
+      const macA = deriveMac("a", "Eth0");
+      const macB = deriveMac("b", "Eth0");
+      const a = new TestHost("a", macA);
+      const b = new TestHost("b", macB);
+      engine.addDevice(sw);
+      engine.addDevice(a);
+      engine.addDevice(b);
+      engine.addLink({ deviceId: "sw1", port: "Gi0/1" }, { deviceId: "a", port: "Eth0" });
+      engine.addLink({ deviceId: "sw1", port: "Gi0/2" }, { deviceId: "b", port: "Eth0" });
+
+      const cli = makeSwitchCli(sw);
+      cli.exec("enable");
+      cli.exec("configure terminal");
+      cli.exec("interface Gi0/2");
+      cli.exec("shutdown");
+      cli.exec("end");
+
+      // Frame from A to B: B is unknown, floods to all ports except ingress.
+      // Gi0/2 is shut down, so B receives nothing.
+      a.send({
+        kind: "ethernet",
+        srcMac: macA,
+        dstMac: BROADCAST,
+        vlan: null,
+        forwardCount: 0,
+        payload: { kind: "arp", op: "request", senderMac: macA, senderIp: "10.0.0.1", targetMac: null, targetIp: "10.0.0.2" },
+      });
+      engine.drain();
+      expect(b.frames).toHaveLength(0);
+
+      // no shutdown restores forwarding.
+      cli.exec("configure terminal");
+      cli.exec("interface Gi0/2");
+      cli.exec("no shutdown");
+      cli.exec("end");
+
+      a.frames.length = 0;
+      b.frames.length = 0;
+      a.send({
+        kind: "ethernet",
+        srcMac: macA,
+        dstMac: BROADCAST,
+        vlan: null,
+        forwardCount: 0,
+        payload: { kind: "arp", op: "request", senderMac: macA, senderIp: "10.0.0.1", targetMac: null, targetIp: "10.0.0.2" },
+      });
+      engine.drain();
+      expect(b.frames).toHaveLength(1);
+    });
+
+    it("description shows in show interfaces", () => {
+      const sw = new Switch("sw1");
+      const cli = makeSwitchCli(sw);
+      cli.exec("enable");
+      cli.exec("configure terminal");
+      cli.exec("interface Gi0/1");
+      cli.exec("description Uplink-R1");
+      cli.exec("end");
+
+      const out = cli.exec("show interfaces");
+      expect(out).toContain("Uplink-R1");
+      expect(out).toContain("Gi0/1");
+    });
+  });
 });

@@ -2,6 +2,8 @@ import type { Switch } from "../devices/switch";
 import { CliEngine } from "./engine";
 import type { CommandDef } from "./registry";
 
+const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
+
 function formatMacTable(sw: Switch): string {
   const state = sw.getState();
   const lines = ["VLAN    MAC address       Port"];
@@ -12,14 +14,17 @@ function formatMacTable(sw: Switch): string {
 }
 
 function formatInterfaces(sw: Switch): string {
-  const lines = ["Interface    Status"];
+  const lines = ["Interface    Status    Description"];
   for (const p of sw.ports) {
-    lines.push(`${p.id.padEnd(12)}up`);
+    const cfg = sw.getPortConfig(p.id);
+    const status = cfg.up ? "up" : "down";
+    const desc = cfg.description ?? "";
+    lines.push(`${p.id.padEnd(12)}${status.padEnd(9)}${desc}`);
   }
   return lines.join("\n");
 }
 
-/** The switch command set: MAC table and interface display. */
+/** The switch command set: MAC table, interface display, and interface config. */
 export function switchCommands(sw: Switch): CommandDef[] {
   return [
     {
@@ -33,6 +38,43 @@ export function switchCommands(sw: Switch): CommandDef[] {
       modes: ["user", "privileged"],
       help: "Show interface status",
       run: () => formatInterfaces(sw),
+    },
+    {
+      pattern: "interface <name>",
+      modes: ["config"],
+      help: "Configure an interface",
+      run: (args, ctx) => {
+        const valid = sw.ports.some((p) => p.id === args.name);
+        if (!valid) return ERR_NOMATCH;
+        ctx.setMode("config-if", { interface: args.name });
+      },
+    },
+    {
+      pattern: "shutdown",
+      modes: ["config-if"],
+      help: "Disable an interface",
+      run: (_args, ctx) => {
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setPortConfig(iface, { up: false });
+      },
+    },
+    {
+      pattern: "no shutdown",
+      modes: ["config-if"],
+      help: "Enable an interface",
+      run: (_args, ctx) => {
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setPortConfig(iface, { up: true });
+      },
+    },
+    {
+      pattern: "description <text>",
+      modes: ["config-if"],
+      help: "Set the interface description",
+      run: (args, ctx) => {
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setPortConfig(iface, { description: args.text });
+      },
     },
   ];
 }
