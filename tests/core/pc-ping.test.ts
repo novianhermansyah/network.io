@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   Pc,
   PING_COUNT,
+  PING_INTERVAL_MS,
   PING_TIMEOUT_MS,
 } from "../../src/core/devices/pc";
 import { SimulationEngine } from "../../src/core/engine";
@@ -65,6 +66,11 @@ class RouterStub implements DeviceModel {
   }
 }
 
+/** Virtual time from ping start until the last echo's outcome is final. */
+function pingJobMs(): number {
+  return (PING_COUNT - 1) * PING_INTERVAL_MS + PING_TIMEOUT_MS;
+}
+
 describe("Pc ping", () => {
   it("pings a directly connected PC", () => {
     const engine = new SimulationEngine();
@@ -80,8 +86,13 @@ describe("Pc ping", () => {
     b.setIp("10.0.0.20", "255.255.255.0");
 
     const job = a.ping("10.0.0.20");
-    engine.advance(PING_COUNT * PING_TIMEOUT_MS);
 
+    // Just under the deadline the job is still running.
+    engine.advance(pingJobMs() - 1);
+    expect(job.done).toBe(false);
+
+    // At the deadline the last echo's outcome is final: done flips.
+    engine.advance(1);
     expect(job.done).toBe(true);
     expect(job.result.sent).toBe(5);
     expect(job.result.received).toBe(5);
@@ -104,7 +115,7 @@ describe("Pc ping", () => {
     link.setUp(false);
 
     const job = a.ping("10.0.0.20");
-    engine.advance(PING_COUNT * PING_TIMEOUT_MS);
+    engine.advance(pingJobMs());
 
     expect(job.result.received).toBe(0);
     expect(job.done).toBe(true);
@@ -124,7 +135,7 @@ describe("Pc ping", () => {
     pc1.setGateway("10.0.0.1");
 
     pc1.ping("10.0.1.10");
-    engine.advance(PING_COUNT * PING_TIMEOUT_MS);
+    engine.advance(pingJobMs());
 
     // The echo frame reached R1 and was addressed to R1's MAC.
     const echo = r1.frames.find((f) => f.payload.kind === "ipv4");

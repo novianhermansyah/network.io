@@ -157,8 +157,9 @@ export class Pc implements DeviceModel {
 
   /**
    * Ping `dst`. Echo requests go out every `intervalMs`; each reply is
-   * awaited for `timeoutMs`; the job is done once `count * timeoutMs`
-   * has elapsed in virtual time.
+   * awaited for `timeoutMs`; the job is done once the last echo's
+   * outcome is final, i.e. `(count - 1) * intervalMs + timeoutMs` after
+   * the ping starts.
    */
   ping(
     dst: Ipv4,
@@ -176,7 +177,7 @@ export class Pc implements DeviceModel {
     for (let seq = 0; seq < count; seq++) {
       ctx.schedule(seq * intervalMs, () => this.runAttempt(job, seq));
     }
-    ctx.schedule(count * timeoutMs, () => {
+    ctx.schedule((count - 1) * intervalMs + timeoutMs, () => {
       job.doneFlag = true;
     });
     return job;
