@@ -1,0 +1,25 @@
+# Divergences from real IOS
+
+Network.io models a CCNA-style subset of IOS behavior. This page documents every known deviation from real Cisco IOS (and from real PCs), so simulator output is never mistaken for the real thing.
+
+1. **ARP cache timeout is 300 seconds.** Real IOS keeps ARP entries for roughly 4 hours by default; the simulator expires them after 5 minutes (`ARP_TIMEOUT_MS` in `src/core/net/arp.ts`).
+
+2. **No spanning tree — a hop limit breaks loops instead.** A frame is dropped after `MAX_FRAME_HOPS = 32` link deliveries (`src/core/link.ts`), so looped topologies terminate by hop limit rather than by blocked ports. STP is planned for P3.
+
+3. **No ROMMON/IOS boot process.** Devices are instantly powered on and configurable when created; there is no boot sequence, POST, or image load.
+
+4. **`show` output formats are not IOS-identical.** `show ip route`, `show interfaces`, `show running-config`, `show arp`, `show ip`, and `show mac-address-table` use simulator formats that carry the same information as their IOS counterparts but not the same layout or wording.
+
+5. **The PC prompt is device-id based.** A PC's CLI prompt is its device id (e.g. `PC1>`), a simulator convenience — a real PC runs no IOS at all. Router and switch prompts follow their hostname like IOS.
+
+6. **Device labels in the 3D scene use a one-time CDN font fetch.** The 3D text renderer loads its default font from a public font CDN; when offline, device labels are hidden and all core features (CLI, cabling, simulation) still work.
+
+7. **`description <text>` accepts a single token only.** The CLI registry matches one token per parameter, so multi-word interface descriptions are rejected (real IOS accepts a full string).
+
+8. **Router CLI `ping` does not fill `PingResult.rtts`.** The round-trip time list of router-originated pings stays empty; the displayed ping output is unaffected (PC pings do record RTTs).
+
+9. **Connected routes of admin-down interfaces remain listed.** `show ip route` and device state keep the connected routes of administratively down interfaces; real IOS removes them from the routing table.
+
+10. **`ip route` via-interface names and `ip address` values are not validated at the CLI.** Invalid configuration is stored exactly as typed (a nonexistent interface name, a malformed address); routing and forwarding then fail honestly instead of the configuration being rejected up front.
+
+11. **`exit` at user EXEC is a silent no-op.** Real IOS logs the session out on `exit` from user EXEC; the simulator keeps the session open and leaves the prompt unchanged.
