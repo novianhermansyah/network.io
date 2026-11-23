@@ -28,6 +28,12 @@ export function CliConsole() {
   const inputRef = useRef("");
   /** Serializes command submissions so responses append in order. */
   const queueRef = useRef<Promise<void>>(Promise.resolve());
+  /**
+   * Last prompt per device, learned from each command's OWN result (never
+   * re-read from the shared store slices — that mis-attributes output when
+   * two commands settle together).
+   */
+  const promptsRef = useRef<Record<string, string>>({});
 
   // Create the terminal once; it is rebound (not recreated) per device.
   useEffect(() => {
@@ -56,21 +62,26 @@ export function CliConsole() {
 
     /**
      * Run one completed input line: `sendCli` (the single CLI entry
-     * point), then append the response's output and echo the fresh
-     * prompt. A device switch while the command was in flight discards
-     * the result.
+     * point), then append the response's OWN output and echo the fresh
+     * prompt from that same result. A failed request resolves `null` (the
+     * error is in the log panel); the console just re-echoes the prompt.
+     * A device switch while the command was in flight discards the result.
      */
     const runLine = async (deviceId: string, line: string): Promise<void> => {
-      await defaultStore.getState().sendCli(deviceId, line);
+      const result = await defaultStore.getState().sendCli(deviceId, line);
       if (deviceRef.current !== deviceId) return;
 
-      const output = defaultStore.getState().cliOutputs[deviceId] ?? "";
-      if (output) {
-        let text = output.replace(/\r\n|\r|\n/g, "\r\n");
-        if (!text.endsWith("\r\n")) text += "\r\n";
-        term.write(text);
+      if (result) {
+        promptsRef.current[deviceId] = result.prompt;
+        if (result.cliOutput) {
+          let text = result.cliOutput.replace(/\r\n|\r|\n/g, "\r\n");
+          if (!text.endsWith("\r\n")) text += "\r\n";
+          term.write(text);
+        }
+        term.write(result.prompt);
+      } else {
+        term.write(promptFor(promptsRef.current, deviceId));
       }
-      term.write(currentPrompt(deviceId));
     };
 
     term.onData((data) => {
@@ -89,7 +100,7 @@ export function CliConsole() {
       if (data === "\x03") {
         inputRef.current = "";
         term.write("^C\r\n");
-        term.write(currentPrompt(dev));
+        term.write(promptFor(promptsRef.current, dev));
         return;
       }
       // Escape sequences (arrows etc.): no history navigation.
@@ -122,7 +133,7 @@ export function CliConsole() {
     if (!term) return;
     term.reset();
     if (selectedId) {
-      term.write(currentPrompt(selectedId));
+      term.write(promptFor(promptsRef.current, selectedId));
       term.focus();
     } else {
       term.write("Select a device to open its console.\r\n");
@@ -138,10 +149,13 @@ export function CliConsole() {
 }
 
 /**
- * The device's current prompt: the one from its last CLI response, or the
- * plain user-mode default (`<id>>`) before any command has run. Every
+ * The device's prompt: the one learned from its last command result, or
+ * the plain user-mode default (`<id>>`) before any command has run. Every
  * device starts in user mode, so the default matches the engine's prompt.
  */
-function currentPrompt(deviceId: string): string {
-  return defaultStore.getState().cliPrompts[deviceId] ?? `${deviceId}>`;
+function promptFor(
+  prompts: Record<string, string>,
+  deviceId: string,
+): string {
+  return prompts[deviceId] ?? `${deviceId}>`;
 }

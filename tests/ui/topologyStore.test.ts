@@ -74,6 +74,31 @@ describe("topologyStore", () => {
     expect((pc!.state as PcState).ip).toBe("10.0.0.1");
   });
 
+  it("sendCli resolves with the command's own output and prompt", async () => {
+    const store = hostBackedStore();
+    const s = () => store.getState();
+
+    const id = s().addDevice("pc");
+    await s().sendCli(id, "ip address 10.0.0.1 255.255.255.0");
+    const res = await s().sendCli(id, "show ip");
+
+    expect(res).not.toBeNull();
+    expect(res!.cliOutput).toContain("10.0.0.1");
+    expect(res!.prompt).toBe(`${id}>`);
+  });
+
+  it("sendCli resolves null on failure and logs the error", async () => {
+    const store = hostBackedStore();
+    const s = () => store.getState();
+
+    const before = s().logs.length;
+    const res = await s().sendCli("NOPE-1", "show ip");
+
+    expect(res).toBeNull();
+    expect(s().logs.length).toBe(before + 1);
+    expect(s().logs[before]).toContain("NOPE-1");
+  });
+
   it("tick advances the virtual clock and merges the snapshot", async () => {
     const { store, requests } = hostBackedStoreWithRequests();
     const s = () => store.getState();

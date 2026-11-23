@@ -29,7 +29,12 @@ export interface TopologyState {
   select(id: string | null): void;
   connect(a: EndpointRef, b: EndpointRef): void;
   removeCable(a: EndpointRef): void;
-  sendCli(deviceId: string, line: string): Promise<void>;
+  /**
+   * Run one CLI line and resolve with the command's own `{ cliOutput,
+   * prompt }`, or `null` when the request fails or the engine refuses it
+   * (the error still lands in `logs`).
+   */
+  sendCli(deviceId: string, line: string): Promise<CliResult | null>;
   /** Step virtual time (`advance`) and merge the engine's response. */
   tick(ms: number): Promise<void>;
   refresh(): Promise<void>;
@@ -37,6 +42,16 @@ export interface TopologyState {
 
 /** A zustand store holding the topology state and its actions. */
 export type TopologyStore = StoreApi<TopologyState>;
+
+/**
+ * One CLI command's outcome, returned by `sendCli` so each caller displays
+ * ITS OWN result (never a shared slice read, which can mis-attribute a
+ * concurrently settling command's output).
+ */
+export interface CliResult {
+  cliOutput: string;
+  prompt: string;
+}
 
 /** Per-kind ID prefixes → `PC-1`, `SW-1`, `R-1`, ... */
 const PREFIX: Record<DeviceKind, string> = {
@@ -213,8 +228,14 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         try {
           const res = await client.request({ type: "cli", deviceId, line });
           merge(res, deviceId);
+          if (!res.ok) return null;
+          return {
+            cliOutput: res.cliOutput ?? "",
+            prompt: res.prompt ?? `${deviceId}>`,
+          };
         } catch (err) {
           set((s) => ({ logs: [...s.logs, String(err)] }));
+          return null;
         }
       },
 

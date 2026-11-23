@@ -99,9 +99,15 @@ export function DevicePanel() {
     e.preventDefault();
     const ip = target.trim();
     if (!selectedId || !ip) return;
-    await defaultStore.getState().sendCli(selectedId, `ping ${ip}`);
-    const text = defaultStore.getState().cliOutputs[selectedId] ?? "";
-    setPingResult({ deviceId: selectedId, text });
+    // The awaited result is THIS command's own output — never a shared
+    // slice read, which can mis-attribute a concurrently settling command.
+    const result = await defaultStore
+      .getState()
+      .sendCli(selectedId, `ping ${ip}`);
+    setPingResult({
+      deviceId: selectedId,
+      text: result ? result.cliOutput : "Command failed (see the log panel).",
+    });
   }
 
   return (
