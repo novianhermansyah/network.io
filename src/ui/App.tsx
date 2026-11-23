@@ -1,10 +1,12 @@
 /**
- * App layout shell: a toolbar, a main canvas region (Task 11's 3D scene drops
- * in here), and side panels (Task 12's device/console panels drop in here).
- * This task only lays out the regions — the store/worker client live in
- * `./state`, and the regions are filled by later tasks.
+ * App layout shell: a toolbar, a main canvas region holding the 3D
+ * topology scene (Task 11), and side panels (Task 12's device/console
+ * panels drop in here). The store/worker client live in `./state`.
  */
 import type { CSSProperties } from "react";
+import type { DeviceKind } from "../core/types";
+import { defaultStore } from "./state/topologyStore";
+import { Scene } from "./scene/Scene";
 
 const styles: Record<string, CSSProperties> = {
   root: {
@@ -27,6 +29,15 @@ const styles: Record<string, CSSProperties> = {
     fontSize: "16px",
     fontWeight: 600,
     margin: 0,
+  },
+  button: {
+    background: "#262c36",
+    color: "#e6e6e6",
+    border: "1px solid #333b47",
+    borderRadius: "4px",
+    padding: "4px 10px",
+    fontSize: "12px",
+    cursor: "pointer",
   },
   body: {
     display: "flex",
@@ -71,19 +82,26 @@ const styles: Record<string, CSSProperties> = {
 };
 
 export default function App() {
+  const addDevice = (kind: DeviceKind) => defaultStore.getState().addDevice(kind);
+
   return (
     <div style={styles.root}>
       <header style={styles.toolbar}>
         <h1 style={styles.title}>Network.io</h1>
-        {/* Toolbar actions (add device, connect, etc.) land here in later tasks. */}
+        <button type="button" style={styles.button} onClick={() => addDevice("pc")}>
+          Add PC
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("switch")}>
+          Add Switch
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("router")}>
+          Add Router
+        </button>
       </header>
 
       <div style={styles.body}>
-        {/* Task 11 renders the 3D topology scene into this region. */}
         <main style={styles.canvas} aria-label="Topology canvas">
-          <p style={{ ...styles.placeholder, position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
-            Canvas
-          </p>
+          <Scene />
         </main>
 
         {/* Task 12 renders the device inspector and CLI console into these panels. */}

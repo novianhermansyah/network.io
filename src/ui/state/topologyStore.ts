@@ -44,6 +44,14 @@ const PREFIX: Record<DeviceKind, string> = {
 };
 
 /**
+ * Map key for one endpoint: `deviceId/port`. Device ids hold no `/`, so
+ * the first segment is unambiguous even though port ids may contain `/`.
+ */
+function endpointKey(ref: EndpointRef): string {
+  return `${ref.deviceId}/${ref.port}`;
+}
+
+/**
  * Build a topology store bound to an injected `SimClient`. Engine round-trips
  * (add/remove device, links, CLI, snapshot) go through the client; the
  * synchronous UI-facing actions fire-and-forget the request and merge the
@@ -53,6 +61,13 @@ const PREFIX: Record<DeviceKind, string> = {
 export function createTopologyStore(client: SimClient): TopologyStore {
   // Monotonic per-kind counters (never reused) closed over this store.
   const counters: Record<DeviceKind, number> = { pc: 0, switch: 0, router: 0 };
+  /**
+   * Cables known to the store: each cabled endpoint key maps to its peer.
+   * Kept here (not derived from the snapshot) so `connect`'s guards are
+   * exact and synchronous — the snapshot only catches up when a response
+   * lands, which is too late for a quick second drag.
+   */
+  const cables = new Map<string, EndpointRef>();
 
   return createStore<TopologyState>()((set) => {
     /** Merge an engine response: new snapshot + appended logs (+ CLI fields). */
@@ -73,12 +88,22 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       }
     }
 
-    /** Fire a request and merge its response; surface failures in the log. */
-    function fire(req: SimRequest): void {
+    /**
+     * Fire a request and merge its response; surface failures in the log.
+     * `undo` runs when the engine refuses the request (or the request
+     * fails outright), letting callers roll back optimistic bookkeeping.
+     */
+    function fire(req: SimRequest, undo?: () => void): void {
       client
         .request(req)
-        .then((res) => merge(res))
-        .catch((err) => set((s) => ({ logs: [...s.logs, String(err)] })));
+        .then((res) => {
+          if (!res.ok) undo?.();
+          merge(res);
+        })
+        .catch((err) => {
+          undo?.();
+          set((s) => ({ logs: [...s.logs, String(err)] }));
+        });
     }
 
     return {
@@ -100,6 +125,15 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       },
 
       removeDevice(id) {
+        // The engine drops every link this device touches, so free the
+        // store's cable bookkeeping too — both the device's own endpoints
+        // and the now-free ports of their peers.
+        const stale: string[] = [];
+        for (const [key, peer] of cables) {
+          if (key.startsWith(`${id}/`)) stale.push(key, endpointKey(peer));
+        }
+        for (const key of stale) cables.delete(key);
+
         set((s) => {
           const devices = { ...s.devices };
           delete devices[id];
@@ -132,12 +166,44 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       },
 
       connect(a, b) {
-        // NOTE (Task 11): guard here — reject same-device links and ports
-        // that are already cabled — before firing the request.
-        fire({ type: "add-link", spec: { a, b } });
+        // Guard 1: a cable between two ports of one device is refused
+        // outright — no request leaves the store.
+        if (a.deviceId === b.deviceId) {
+          set((s) => ({
+            logs: [
+              ...s.logs,
+              `connect refused: ${a.deviceId}:${a.port} and ${b.deviceId}:${b.port} are on the same device`,
+            ],
+          }));
+          return;
+        }
+        // Guard 2: a port that already has a cable cannot take another.
+        const keyA = endpointKey(a);
+        const keyB = endpointKey(b);
+        const busy = cables.has(keyA) ? a : cables.has(keyB) ? b : null;
+        if (busy) {
+          set((s) => ({
+            logs: [
+              ...s.logs,
+              `connect refused: ${busy.deviceId}:${busy.port} already has a cable`,
+            ],
+          }));
+          return;
+        }
+        // Record the cable synchronously so a second drag sees it at once;
+        // roll back if the engine refuses the link.
+        cables.set(keyA, b);
+        cables.set(keyB, a);
+        fire({ type: "add-link", spec: { a, b } }, () => {
+          cables.delete(keyA);
+          cables.delete(keyB);
+        });
       },
 
       removeCable(a) {
+        const peer = cables.get(endpointKey(a));
+        cables.delete(endpointKey(a));
+        if (peer) cables.delete(endpointKey(peer));
         fire({ type: "remove-link", a });
       },
 

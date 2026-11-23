@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SimHost } from "../../src/core/worker/host";
 import type { PcState } from "../../src/core/devices/pc";
+import type { WorkerRequest } from "../../src/core/worker/protocol";
+import type { EndpointRef } from "../../src/core/types";
 import { createTopologyStore } from "../../src/ui/state/topologyStore";
 import { createWorkerClient } from "../../src/ui/state/workerClient";
 
@@ -12,6 +14,20 @@ function hostBackedStore() {
   const host = new SimHost();
   const client = createWorkerClient((req) => host.handle(req));
   return createTopologyStore(client);
+}
+
+/**
+ * A host-backed store whose client records every request it receives, so
+ * tests can assert that a refused `connect` sends NOTHING to the engine.
+ */
+function hostBackedStoreWithRequests() {
+  const host = new SimHost();
+  const requests: WorkerRequest[] = [];
+  const client = createWorkerClient((req) => {
+    requests.push(req);
+    return host.handle(req);
+  });
+  return { store: createTopologyStore(client), requests };
 }
 
 describe("topologyStore", () => {
@@ -56,5 +72,42 @@ describe("topologyStore", () => {
     const pc = snap!.devices.find((d) => d.id === id);
     expect(pc).toBeDefined();
     expect((pc!.state as PcState).ip).toBe("10.0.0.1");
+  });
+
+  it("connect refuses two ports on the same device", () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    const sw = s().addDevice("switch");
+
+    // Two different ports, one device: refused in the store, so the
+    // add-link request must never reach the client.
+    s().connect(
+      { deviceId: sw, port: "Gi0/1" },
+      { deviceId: sw, port: "Gi0/2" },
+    );
+
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(0);
+  });
+
+  it("connect refuses a port that already has a cable", () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    const pc = s().addDevice("pc");
+    const pc2 = s().addDevice("pc");
+    const sw = s().addDevice("switch");
+    const pcEth0: EndpointRef = { deviceId: pc, port: "Eth0" };
+    const swGi01: EndpointRef = { deviceId: sw, port: "Gi0/1" };
+
+    s().connect(pcEth0, swGi01);
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(1);
+
+    // Both endpoints are now busy: each further attempt must be refused
+    // without sending an add-link request.
+    s().connect(pcEth0, { deviceId: sw, port: "Gi0/2" });
+    s().connect(swGi01, { deviceId: pc2, port: "Eth0" });
+
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(1);
   });
 });
