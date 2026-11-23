@@ -1,17 +1,39 @@
-import type { Mac } from "./types";
+import type { Ipv4, Mac } from "./types";
 
 /**
- * Placeholder ARP packet. The full shape is fixed in Task 4.
+ * ICMP echo request/reply body. The reply echoes the request's `id` and
+ * `seq` verbatim; the enclosing IPv4 header's `src`/`dst` distinguish
+ * direction. The `proto`/payload unions on `Ipv4Packet` are the seam
+ * P2/P3 extend (tcp/udp) — do not add them here.
  */
-export interface ArpPacket {
-  kind: "arp";
+export interface IcmpEcho {
+  kind: "icmp-echo";
+  id: number;
+  seq: number;
 }
 
 /**
- * Placeholder IPv4 packet. The full shape is fixed in Task 4.
+ * An ARP packet (RFC 826 shape). `targetMac` is null in requests ("who
+ * has `targetIp`?"); replies carry the resolved mapping in
+ * `senderMac`/`senderIp`.
  */
+export interface ArpPacket {
+  kind: "arp";
+  op: "request" | "reply";
+  senderMac: Mac;
+  senderIp: Ipv4;
+  targetMac: Mac | null;
+  targetIp: Ipv4;
+}
+
+/** An IPv4 packet as it travels inside an Ethernet frame. */
 export interface Ipv4Packet {
   kind: "ipv4";
+  src: Ipv4;
+  dst: Ipv4;
+  ttl: number;
+  proto: "icmp";
+  payload: IcmpEcho;
 }
 
 /**

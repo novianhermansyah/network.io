@@ -50,7 +50,14 @@ function makeFrame(over: Partial<EthernetFrame> = {}): EthernetFrame {
     dstMac: "aa:bb:cc:dd:ee:02",
     vlan: null,
     forwardCount: 0,
-    payload: { kind: "arp" },
+    payload: {
+      kind: "arp",
+      op: "request",
+      senderMac: "aa:bb:cc:dd:ee:01",
+      senderIp: "10.0.0.1",
+      targetMac: null,
+      targetIp: "10.0.0.2",
+    },
     ...over,
   };
 }
