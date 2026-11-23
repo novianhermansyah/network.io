@@ -1,0 +1,135 @@
+import type { DeviceContext, DeviceModel } from "./device";
+import { EventQueue } from "./events";
+import type { EthernetFrame } from "./frame";
+import { Link } from "./link";
+import type { EndpointRef, PortId } from "./types";
+
+/** Upper bound on events processed by a single advance()/drain() call. */
+export const MAX_EVENTS_PER_DRAIN = 1_000_000;
+
+/**
+ * Discrete-time simulation engine: a virtual clock, a device registry,
+ * links between device ports, and a deterministic event queue.
+ */
+export class SimulationEngine {
+  private readonly queue = new EventQueue();
+  private readonly devices = new Map<string, DeviceModel>();
+  private readonly linksByEndpoint = new Map<string, Link>();
+  private readonly logs: string[] = [];
+  private t = 0;
+
+  /** Register `d` and attach its DeviceContext. Throws on duplicate ids. */
+  addDevice(d: DeviceModel): void {
+    if (this.devices.has(d.id)) {
+      throw new Error(`device already added: ${d.id}`);
+    }
+    this.devices.set(d.id, d);
+    d.attach(this.contextFor(d.id));
+  }
+
+  /**
+   * Connect two device ports and return the Link. Throws when either
+   * port already has a link.
+   */
+  addLink(
+    a: EndpointRef,
+    b: EndpointRef,
+    opts?: { latencyMs?: number },
+  ): Link {
+    const link = new Link(a, b, opts);
+    link.bind({
+      now: () => this.t,
+      schedule: (time, run) => this.queue.schedule(time, run),
+      deviceFor: (ref) => this.devices.get(ref.deviceId),
+      log: (msg) => this.log(msg),
+    });
+    for (const ref of [a, b]) {
+      const key = endpointKey(ref);
+      if (this.linksByEndpoint.has(key)) {
+        throw new Error(`port already has a link: ${ref.deviceId}:${ref.port}`);
+      }
+      this.linksByEndpoint.set(key, link);
+    }
+    return link;
+  }
+
+  /** The link attached to `ref`, if any. */
+  linkOf(ref: EndpointRef): Link | undefined {
+    return this.linksByEndpoint.get(endpointKey(ref));
+  }
+
+  /** Current simulation time in milliseconds. */
+  now(): number {
+    return this.t;
+  }
+
+  /**
+   * Run all queued events at or before `now() + ms`, stepping the clock
+   * through each event's time as it runs, then set the clock to
+   * `now() + ms`. Bounded by `MAX_EVENTS_PER_DRAIN`.
+   */
+  advance(ms: number): void {
+    const target = this.t + ms;
+    this.runUntil(target);
+    if (target > this.t) this.t = target;
+  }
+
+  /**
+   * Run queued events until the queue is empty. Throws once more than
+   * `MAX_EVENTS_PER_DRAIN` events would run in this call, so a device
+   * that reschedules forever cannot hang the engine.
+   */
+  drain(): void {
+    this.runUntil(Number.POSITIVE_INFINITY);
+  }
+
+  /** Append `msg` to the engine log. */
+  log(msg: string): void {
+    this.logs.push(msg);
+  }
+
+  /** Copy of the engine log in insertion order. */
+  getLogs(): string[] {
+    return [...this.logs];
+  }
+
+  private runUntil(target: number): void {
+    let processed = 0;
+    for (;;) {
+      const nextTime = this.queue.nextTime;
+      if (nextTime === undefined || nextTime > target) break;
+      if (processed >= MAX_EVENTS_PER_DRAIN) {
+        throw new Error(
+          `MAX_EVENTS_PER_DRAIN exceeded (${MAX_EVENTS_PER_DRAIN} events in one run)`,
+        );
+      }
+      processed += 1;
+      const ev = this.queue.next();
+      if (!ev) break;
+      if (ev.time > this.t) this.t = ev.time;
+      ev.run();
+    }
+  }
+
+  private contextFor(deviceId: string): DeviceContext {
+    return {
+      deviceId,
+      now: () => this.t,
+      send: (port: PortId, frame: EthernetFrame) => {
+        const ref: EndpointRef = { deviceId, port };
+        const link = this.linkOf(ref);
+        if (!link) return;
+        link.deliver(ref, frame);
+      },
+      schedule: (delayMs: number, run: () => void) => {
+        this.queue.schedule(this.t + delayMs, run);
+      },
+      log: (msg: string) => this.log(msg),
+    };
+  }
+}
+
+function endpointKey(ref: EndpointRef): string {
+  // JSON pair encoding: collision-free for any deviceId/port strings.
+  return JSON.stringify([ref.deviceId, ref.port]);
+}
