@@ -151,4 +151,28 @@ describe("topologyStore", () => {
 
     expect(requests.filter((r) => r.type === "add-link")).toHaveLength(1);
   });
+
+  it("removeDevice drops the device, clears selection, and frees its cables", () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    const pc = s().addDevice("pc");
+    const sw = s().addDevice("switch");
+    s().connect({ deviceId: pc, port: "Eth0" }, { deviceId: sw, port: "Gi0/1" });
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(1);
+
+    // Select the device, then remove it (the Delete-key recovery path).
+    s().select(pc);
+    s().removeDevice(pc);
+    expect(s().devices[pc]).toBeUndefined();
+    expect(s().selectedId).toBeNull();
+    expect(requests.filter((r) => r.type === "remove-device")).toHaveLength(1);
+
+    // The removed device's cable is freed: sw Gi0/1 accepts a new cable.
+    // If the cable had NOT been freed, connect would refuse (busy) and
+    // send no add-link — a second add-link proves the port was freed.
+    const pc2 = s().addDevice("pc");
+    s().connect({ deviceId: sw, port: "Gi0/1" }, { deviceId: pc2, port: "Eth0" });
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(2);
+  });
 });

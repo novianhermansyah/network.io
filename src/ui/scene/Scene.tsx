@@ -7,6 +7,7 @@ import type { SimSnapshot } from "../../core/snapshot";
 import type { DeviceKind, EndpointRef } from "../../core/types";
 import { defaultStore, type DeviceEntry } from "../state/topologyStore";
 import { CableMesh } from "./CableMesh";
+import { deleteAction } from "./deleteAction";
 import { DeviceMesh, portWorldPosition } from "./DeviceMesh";
 import { FloorGrid } from "./FloorGrid";
 import type { PortInfo } from "./PortMarker";
@@ -137,6 +138,7 @@ function SceneContents({
   const moveDevice = useStore(defaultStore, (s) => s.moveDevice);
   const connect = useStore(defaultStore, (s) => s.connect);
   const removeCable = useStore(defaultStore, (s) => s.removeCable);
+  const removeDevice = useStore(defaultStore, (s) => s.removeDevice);
 
   const [drag, setDrag] = useState<DragState | null>(null);
   const [cursor, setCursor] = useState<[number, number, number] | null>(null);
@@ -263,17 +265,21 @@ function SceneContents({
     };
   }, [drag, moveDevice, pointOnFloor]);
 
-  /** Delete removes the selected cable (never while the user is typing). */
+  /** Delete removes the selected cable or, failing that, the selected device
+   * (never while the user is typing in a panel or the console). */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Delete" && selectedCable && !isEditableTarget(e.target)) {
-        removeCable(selectedCable);
+      const action = deleteAction(e.key, e.target, selectedCable, selectedId);
+      if (action.kind === "remove-cable") {
+        removeCable(action.ref);
         setSelectedCable(null);
+      } else if (action.kind === "remove-device") {
+        removeDevice(action.id);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedCable, removeCable, setSelectedCable]);
+  }, [selectedCable, selectedId, removeCable, removeDevice, setSelectedCable]);
 
   const previewStart =
     drag?.kind === "port" ? endpointPosition(drag.from) : null;
@@ -315,21 +321,5 @@ function SceneContents({
       )}
       <OrbitControls enabled={!drag} maxPolarAngle={Math.PI / 2 - 0.02} />
     </>
-  );
-}
-
-/**
- * Whether a keyboard event's target is a text-entry surface (input,
- * textarea — including xterm's hidden helper textarea — or a
- * contenteditable element). The window-level Delete handler uses this to
- * skip cable removal while the user is typing in a panel or the console.
- */
-function isEditableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return (
-    el !== null &&
-    (el.tagName === "INPUT" ||
-      el.tagName === "TEXTAREA" ||
-      el.isContentEditable === true)
   );
 }

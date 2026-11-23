@@ -110,6 +110,10 @@ export function DevicePanel() {
     });
   }
 
+  function removeSelected() {
+    if (selectedId) defaultStore.getState().removeDevice(selectedId);
+  }
+
   return (
     <div>
       <div style={styles.row}>
@@ -153,6 +157,12 @@ export function DevicePanel() {
         </button>
       </form>
       {shownResult !== null && <pre style={styles.result}>{shownResult}</pre>}
+
+      <div style={{ ...styles.pingRow, marginTop: "12px" }}>
+        <button type="button" style={styles.button} onClick={removeSelected}>
+          Remove device
+        </button>
+      </div>
     </div>
   );
 }
