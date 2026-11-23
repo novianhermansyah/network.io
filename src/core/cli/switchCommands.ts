@@ -24,13 +24,13 @@ export function switchCommands(sw: Switch): CommandDef[] {
   return [
     {
       pattern: "show mac-address-table",
-      modes: ["user"],
+      modes: ["user", "privileged"],
       help: "Show the MAC address table",
       run: () => formatMacTable(sw),
     },
     {
       pattern: "show interfaces",
-      modes: ["user"],
+      modes: ["user", "privileged"],
       help: "Show interface status",
       run: () => formatInterfaces(sw),
     },

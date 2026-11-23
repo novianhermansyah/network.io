@@ -226,6 +226,76 @@ describe("Switch", () => {
     expect(sw.getState().macTable).toHaveLength(0);
   });
 
+  it("treats expired MAC entries as unknown on forwarding (not just getState)", () => {
+    const engine = new SimulationEngine();
+    const sw = new Switch("sw1");
+    const macA = deriveMac("a", "Eth0");
+    const macB = deriveMac("b", "Eth0");
+    const macC = deriveMac("c", "Eth0");
+    const a = new TestHost("a", macA);
+    const b = new TestHost("b", macB);
+    const c = new TestHost("c", macC);
+    engine.addDevice(sw);
+    engine.addDevice(a);
+    engine.addDevice(b);
+    engine.addDevice(c);
+    engine.addLink({ deviceId: "sw1", port: "Gi0/1" }, { deviceId: "a", port: "Eth0" });
+    engine.addLink({ deviceId: "sw1", port: "Gi0/2" }, { deviceId: "b", port: "Eth0" });
+    engine.addLink({ deviceId: "sw1", port: "Gi0/3" }, { deviceId: "c", port: "Eth0" });
+
+    // Learn A on port 1 (and B on port 2 via its reply).
+    a.send({
+      kind: "ethernet",
+      srcMac: macA,
+      dstMac: macB,
+      vlan: null,
+      forwardCount: 0,
+      payload: { kind: "arp", op: "request", senderMac: macA, senderIp: "10.0.0.1", targetMac: null, targetIp: "10.0.0.2" },
+    });
+    engine.drain();
+    b.send({
+      kind: "ethernet",
+      srcMac: macB,
+      dstMac: macA,
+      vlan: null,
+      forwardCount: 0,
+      payload: { kind: "arp", op: "reply", senderMac: macB, senderIp: "10.0.0.2", targetMac: macA, targetIp: "10.0.0.1" },
+    });
+    engine.drain();
+
+    // Both A and B are learned.
+    expect(sw.getState().macTable).toContainEqual(expect.objectContaining({ mac: macA, port: "Gi0/1" }));
+    expect(sw.getState().macTable).toContainEqual(expect.objectContaining({ mac: macB, port: "Gi0/2" }));
+
+    // Advance past TTL WITHOUT calling getState() — the stale entry must
+    // still be treated as unknown on the next forwarding lookup.
+    engine.advance(SWITCH_MAC_TTL_MS + 1);
+
+    // B sends TO A's MAC: A's entry is expired → treated as unknown → floods.
+    a.frames.length = 0;
+    b.frames.length = 0;
+    c.frames.length = 0;
+    b.send({
+      kind: "ethernet",
+      srcMac: macB,
+      dstMac: macA,
+      vlan: null,
+      forwardCount: 0,
+      payload: { kind: "arp", op: "request", senderMac: macB, senderIp: "10.0.0.2", targetMac: macA, targetIp: "10.0.0.1" },
+    });
+    engine.drain();
+
+    // A's entry was stale: frame floods to BOTH A and C (not just A).
+    expect(a.frames).toHaveLength(1); // flooded (would be 0 if stale entry drove unicast to A's old port only)
+    expect(c.frames).toHaveLength(1); // must receive the flood
+    expect(b.frames).toHaveLength(0); // ingress gets nothing
+
+    // Table no longer claims the stale entry.
+    expect(sw.getState().macTable).not.toContainEqual(
+      expect.objectContaining({ mac: macA, port: "Gi0/1" }),
+    );
+  });
+
   it("broadcast loop terminates via hop bound", () => {
     const engine = new SimulationEngine();
     const sw1 = new Switch("sw1");
@@ -294,6 +364,32 @@ describe("Switch", () => {
       expect(sw.getState().hostname).toBe("sw1");
       cli.exec("hostname SW9");
       expect(sw.getState().hostname).toBe("SW9");
+    });
+  });
+
+  describe("show commands", () => {
+    it("show mac-address-table and show interfaces work in user and privileged mode", () => {
+      const sw = new Switch("sw1");
+      const cli = makeSwitchCli(sw);
+
+      // User mode.
+      const userTable = cli.exec("show mac-address-table");
+      expect(userTable).not.toContain("%");
+      expect(userTable).toContain("MAC address");
+
+      const userIfaces = cli.exec("show interfaces");
+      expect(userIfaces).not.toContain("%");
+      expect(userIfaces).toContain("Gi0/1");
+
+      // Privileged mode (after enable).
+      cli.exec("enable");
+      const privTable = cli.exec("show mac-address-table");
+      expect(privTable).not.toContain("%");
+      expect(privTable).toContain("MAC address");
+
+      const privIfaces = cli.exec("show interfaces");
+      expect(privIfaces).not.toContain("%");
+      expect(privIfaces).toContain("Gi0/1");
     });
   });
 });

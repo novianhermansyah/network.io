@@ -60,9 +60,13 @@ export class Switch implements DeviceModel {
       expiresAt: now + SWITCH_MAC_TTL_MS,
     });
 
-    // Decide output ports.
+    // Decide output ports. Treat expired entries as unknown.
     const isBroadcast = frame.dstMac === BROADCAST_MAC;
-    const known = this.macTable.get(frame.dstMac);
+    let known = this.macTable.get(frame.dstMac);
+    if (known && known.expiresAt <= now) {
+      this.macTable.delete(frame.dstMac);
+      known = undefined;
+    }
     const outputs: PortId[] = [];
     if (isBroadcast || !known) {
       // Flood: every port except ingress.
