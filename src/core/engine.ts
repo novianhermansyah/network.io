@@ -100,6 +100,39 @@ export class SimulationEngine {
     return [...this.logs];
   }
 
+  /** Every registered device, in insertion order. */
+  getDevices(): DeviceModel[] {
+    return [...this.devices.values()];
+  }
+
+  /**
+   * Remove the device `deviceId` and every link that touches it, so no
+   * endpoint is left dangling. Throws when the device is not registered.
+   */
+  removeDevice(deviceId: string): void {
+    if (!this.devices.delete(deviceId)) {
+      throw new Error(`device not found: ${deviceId}`);
+    }
+    for (const [key, link] of this.linksByEndpoint) {
+      if (link.a.deviceId === deviceId || link.b.deviceId === deviceId) {
+        this.linksByEndpoint.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Remove the link attached to `ref`, freeing both endpoints. Throws
+   * when `ref` has no link.
+   */
+  removeLink(ref: EndpointRef): void {
+    const link = this.linksByEndpoint.get(endpointKey(ref));
+    if (!link) {
+      throw new Error(`no link at endpoint: ${ref.deviceId}:${ref.port}`);
+    }
+    this.linksByEndpoint.delete(endpointKey(link.a));
+    this.linksByEndpoint.delete(endpointKey(link.b));
+  }
+
   private runUntil(target: number): void {
     let processed = 0;
     for (;;) {
