@@ -6,7 +6,7 @@
 
 **Architecture:** A pure-TypeScript discrete-event simulation core (no DOM) runs in a Web Worker. Devices are `DeviceModel` implementations exchanging typed PDUs over `Link`s with latency. An IOS-like `CliEngine` drives configuration through a table-driven command registry. A thin React + @react-three/fiber UI mirrors engine snapshots from the worker, renders a grid-snapped 3D workspace, and hosts an xterm CLI console per selected device.
 
-**Tech Stack:** TypeScript (strict), Vite, React, three + @react-three/fiber + drei, zustand, @xterm/xterm + @xterm/addon-fit, Vitest (node environment for core), npm. No backend.
+**Tech Stack:** TypeScript (strict), Vite, React, three + @react-three/fiber + drei, zustand, @xterm/xterm + @xterm/addon-fit, Vitest (node environment for core), npm. No backend. Toolchain enablers (amendment 2026-11-23, mandated by the scaffold steps): @vitejs/plugin-react, @types/react, @types/react-dom.
 
 **Spec:** `docs/superpowers/specs/2026-11-23-network-lab-platform-design.md` — this plan implements phases P0–P1. Phase P2 (VLAN/trunk/router-on-a-stick, lab authoring, checks, export) is a separate later plan; where this plan touches those seams (frame `vlan` field, interface naming), it leaves them in place but unused.
 
