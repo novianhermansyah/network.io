@@ -169,4 +169,33 @@ describe("SimHost", () => {
       expect(eth0?.up).toBe(false);
     }
   });
+
+  it("remove-device drops the device and frees its peer port", () => {
+    const host = new SimHost();
+    expect(host.handle(twoPcTopology()).ok).toBe(true);
+
+    // Remove pc-b (the far end of the a<->b link).
+    const rm = host.handle({ id: 2, type: "remove-device", deviceId: "pc-b" });
+    expect(rm.ok).toBe(true);
+
+    const snap = host.handle({ id: 3, type: "snapshot" });
+    expect(snap.ok).toBe(true);
+    if (snap.ok) {
+      // The removed device no longer appears.
+      expect(snap.snapshot.devices.map((d) => d.id)).toEqual(["pc-a"]);
+      // The surviving peer port reports no link (no dangling endpoint).
+      const a = snap.snapshot.devices.find((d) => d.id === "pc-a");
+      const eth0 = a?.ports.find((p) => p.id === "Eth0");
+      expect(eth0?.peer).toBeNull();
+      expect(eth0?.up).toBe(false);
+    }
+  });
+
+  it("remove-device on a nonexistent device returns ok:false", () => {
+    const host = new SimHost();
+    expect(host.handle(twoPcTopology()).ok).toBe(true);
+    const rm = host.handle({ id: 2, type: "remove-device", deviceId: "ghost" });
+    expect(rm.ok).toBe(false);
+    if (!rm.ok) expect(rm.error).toContain("ghost");
+  });
 });
