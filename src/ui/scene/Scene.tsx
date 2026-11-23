@@ -263,10 +263,10 @@ function SceneContents({
     };
   }, [drag, moveDevice, pointOnFloor]);
 
-  /** Delete removes the selected cable. */
+  /** Delete removes the selected cable (never while the user is typing). */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Delete" && selectedCable) {
+      if (e.key === "Delete" && selectedCable && !isEditableTarget(e.target)) {
         removeCable(selectedCable);
         setSelectedCable(null);
       }
@@ -315,5 +315,21 @@ function SceneContents({
       )}
       <OrbitControls enabled={!drag} maxPolarAngle={Math.PI / 2 - 0.02} />
     </>
+  );
+}
+
+/**
+ * Whether a keyboard event's target is a text-entry surface (input,
+ * textarea — including xterm's hidden helper textarea — or a
+ * contenteditable element). The window-level Delete handler uses this to
+ * skip cable removal while the user is typing in a panel or the console.
+ */
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return (
+    el !== null &&
+    (el.tagName === "INPUT" ||
+      el.tagName === "TEXTAREA" ||
+      el.isContentEditable === true)
   );
 }

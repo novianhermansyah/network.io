@@ -30,6 +30,8 @@ export interface TopologyState {
   connect(a: EndpointRef, b: EndpointRef): void;
   removeCable(a: EndpointRef): void;
   sendCli(deviceId: string, line: string): Promise<void>;
+  /** Step virtual time (`advance`) and merge the engine's response. */
+  tick(ms: number): Promise<void>;
   refresh(): Promise<void>;
 }
 
@@ -211,6 +213,15 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         try {
           const res = await client.request({ type: "cli", deviceId, line });
           merge(res, deviceId);
+        } catch (err) {
+          set((s) => ({ logs: [...s.logs, String(err)] }));
+        }
+      },
+
+      async tick(ms) {
+        try {
+          const res = await client.request({ type: "advance", ms });
+          merge(res);
         } catch (err) {
           set((s) => ({ logs: [...s.logs, String(err)] }));
         }

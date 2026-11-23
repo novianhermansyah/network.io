@@ -1,0 +1,152 @@
+import { useState } from "react";
+import type { CSSProperties, FormEvent } from "react";
+import { useStore } from "zustand";
+import { defaultStore } from "../state/topologyStore";
+
+const styles: Record<string, CSSProperties> = {
+  row: {
+    display: "flex",
+    justifyContent: "space-between",
+    gap: "8px",
+    padding: "2px 0",
+    fontFamily: 'Consolas, "Courier New", monospace',
+    fontSize: "12px",
+  },
+  key: {
+    color: "#8b95a5",
+    flexShrink: 0,
+  },
+  value: {
+    textAlign: "right",
+    overflowWrap: "anywhere",
+  },
+  ports: {
+    listStyle: "none",
+    margin: "4px 0 0",
+    padding: 0,
+    fontFamily: 'Consolas, "Courier New", monospace',
+    fontSize: "12px",
+  },
+  pingRow: {
+    display: "flex",
+    gap: "6px",
+    marginTop: "10px",
+  },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    background: "#14171c",
+    color: "#e6e6e6",
+    border: "1px solid #333b47",
+    borderRadius: "4px",
+    padding: "4px 8px",
+    fontSize: "12px",
+    fontFamily: 'Consolas, "Courier New", monospace',
+  },
+  button: {
+    background: "#262c36",
+    color: "#e6e6e6",
+    border: "1px solid #333b47",
+    borderRadius: "4px",
+    padding: "4px 10px",
+    fontSize: "12px",
+    cursor: "pointer",
+    flexShrink: 0,
+  },
+  result: {
+    margin: "8px 0 0",
+    padding: "6px 8px",
+    background: "#14171c",
+    border: "1px solid #2a313c",
+    borderRadius: "4px",
+    fontFamily: 'Consolas, "Courier New", monospace',
+    fontSize: "12px",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+  placeholder: {
+    color: "#5c6675",
+    fontSize: "12px",
+    margin: 0,
+  },
+};
+
+/**
+ * The selected device's inspector: identity, kind, and the live port list
+ * (up/down + peer) from the engine snapshot, plus a ping shortcut that
+ * runs `ping <ip>` on the device through the store's `sendCli` and shows
+ * the CLI's reply (`!!!!!` reached / `.....` timed out).
+ */
+export function DevicePanel() {
+  const selectedId = useStore(defaultStore, (s) => s.selectedId);
+  const snapshot = useStore(defaultStore, (s) => s.snapshot);
+  const [target, setTarget] = useState("");
+  const [pingResult, setPingResult] = useState<{
+    deviceId: string;
+    text: string;
+  } | null>(null);
+
+  if (!selectedId) {
+    return <p style={styles.placeholder}>No device selected.</p>;
+  }
+
+  const device = snapshot?.devices.find((d) => d.id === selectedId) ?? null;
+  const kind = device?.kind ?? defaultStore.getState().devices[selectedId]?.kind;
+  const shownResult =
+    pingResult && pingResult.deviceId === selectedId ? pingResult.text : null;
+
+  async function runPing(e: FormEvent) {
+    e.preventDefault();
+    const ip = target.trim();
+    if (!selectedId || !ip) return;
+    await defaultStore.getState().sendCli(selectedId, `ping ${ip}`);
+    const text = defaultStore.getState().cliOutputs[selectedId] ?? "";
+    setPingResult({ deviceId: selectedId, text });
+  }
+
+  return (
+    <div>
+      <div style={styles.row}>
+        <span style={styles.key}>ID</span>
+        <span style={styles.value}>{selectedId}</span>
+      </div>
+      <div style={styles.row}>
+        <span style={styles.key}>Kind</span>
+        <span style={styles.value}>{kind ?? "unknown"}</span>
+      </div>
+      <div style={styles.row}>
+        <span style={styles.key}>Ports</span>
+        <span style={styles.value} />
+      </div>
+      {device ? (
+        <ul style={styles.ports}>
+          {device.ports.map((p) => (
+            <li key={p.id}>
+              {p.id} &middot; {p.up ? "up" : "down"} &middot;{" "}
+              {p.peer
+                ? `peer: ${p.peer.deviceId} ${p.peer.port}`
+                : "peer: none"}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p style={styles.placeholder}>Ports pending engine snapshot.</p>
+      )}
+
+      <form style={styles.pingRow} onSubmit={runPing}>
+        <input
+          style={styles.input}
+          type="text"
+          value={target}
+          placeholder="Ping target IP (e.g. 10.0.0.2)"
+          aria-label="Ping target IP"
+          onChange={(e) => setTarget(e.target.value)}
+        />
+        <button type="submit" style={styles.button}>
+          Ping
+        </button>
+      </form>
+      {shownResult !== null && <pre style={styles.result}>{shownResult}</pre>}
+    </div>
+  );
+}

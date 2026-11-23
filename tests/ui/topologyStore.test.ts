@@ -74,6 +74,22 @@ describe("topologyStore", () => {
     expect((pc!.state as PcState).ip).toBe("10.0.0.1");
   });
 
+  it("tick advances the virtual clock and merges the snapshot", async () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    await s().tick(250);
+
+    // One advance request reached the engine and the merged snapshot
+    // carries the stepped virtual time.
+    expect(requests.filter((r) => r.type === "advance")).toHaveLength(1);
+    expect(s().snapshot).not.toBeNull();
+    expect(s().snapshot!.now).toBe(250);
+
+    await s().tick(250);
+    expect(s().snapshot!.now).toBe(500);
+  });
+
   it("connect refuses two ports on the same device", () => {
     const { store, requests } = hostBackedStoreWithRequests();
     const s = () => store.getState();
