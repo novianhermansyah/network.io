@@ -198,4 +198,51 @@ describe("SimHost", () => {
     expect(rm.ok).toBe(false);
     if (!rm.ok) expect(rm.error).toContain("ghost");
   });
+
+  it("a typo'd ip route never throws into the worker and leaves the router configurable", () => {
+    const host = new SimHost();
+    expect(
+      host.handle({
+        id: 1,
+        type: "init",
+        topology: { devices: [{ id: "R1", kind: "router" }], links: [] },
+      }).ok,
+    ).toBe(true);
+
+    // Walk into config mode first — `ip route` only exists there.
+    host.handle({ id: 2, type: "cli", deviceId: "R1", line: "enable" });
+    host.handle({
+      id: 3,
+      type: "cli",
+      deviceId: "R1",
+      line: "configure terminal",
+    });
+
+    // Typo'd static route (prefix missing /24), issued in config mode — the
+    // real repro. Before the fix this threw 'bad prefix' out of the worker
+    // as ok:false and poisoned the device; now it is a clean ok:true CLI
+    // error and nothing is stored.
+    const bad = host.handle({
+      id: 4,
+      type: "cli",
+      deviceId: "R1",
+      line: "ip route 10.0.1.0 10.0.0.2",
+    });
+    expect(bad.ok).toBe(true);
+    if (bad.ok) {
+      expect(bad.cliOutput).toBe("% Invalid input detected at '^' marker.");
+    }
+
+    // The very next valid config command succeeds (empty output), proving
+    // the router was not bricked by a stale poisoned record.
+    host.handle({ id: 5, type: "cli", deviceId: "R1", line: "interface Gi0/0" });
+    const good = host.handle({
+      id: 6,
+      type: "cli",
+      deviceId: "R1",
+      line: "ip address 10.0.0.1 255.255.255.0",
+    });
+    expect(good.ok).toBe(true);
+    if (good.ok) expect(good.cliOutput).toBe("");
+  });
 });

@@ -20,6 +20,6 @@ Network.io models a CCNA-style subset of IOS behavior. This page documents every
 
 9. **Connected routes of admin-down interfaces remain listed.** `show ip route` and device state keep the connected routes of administratively down interfaces; real IOS removes them from the routing table.
 
-10. **`ip route` via-interface names and `ip address` values are not validated at the CLI.** Invalid configuration is stored exactly as typed (a nonexistent interface name, a malformed address); routing and forwarding then fail honestly instead of the configuration being rejected up front.
+10. **Malformed `ip address`/`ip route` values are now rejected up front, but `ip route` syntax and `ip address` mask strictness still differ from IOS.** Bad octets, malformed prefixes, and unknown next hops/ports return `% Invalid input detected at '^' marker.` like real IOS (nothing is stored). Still divergent: `ip route` takes one `a.b.c.d/len` prefix instead of IOS's separate `network mask`; a next hop is stored regardless of reachability (real IOS rejects an unreachable next hop); and `ip address` masks are checked for octet range but not contiguity, so a degenerate `0.0.0.0` mask is accepted and yields a `0.0.0.0/0` connected route.
 
 11. **`exit` at user EXEC is a silent no-op.** Real IOS logs the session out on `exit` from user EXEC; the simulator keeps the session open and leaves the prompt unchanged.

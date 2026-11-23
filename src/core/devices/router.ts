@@ -88,7 +88,7 @@ export class Router implements DeviceModel {
   private arpAgent: ArpAgent | null = null;
   private rib = new Rib();
   private readonly ifaces = new Map<PortId, IfaceCfg>();
-  private readonly statics: { prefix: Ipv4Prefix; via: RouteVia }[] = [];
+  private statics: { prefix: Ipv4Prefix; via: RouteVia }[] = [];
   private readonly pending = new Map<Ipv4, PendingSend[]>();
   private readonly macs = new Map<PortId, Mac>();
   private readonly pingJobs: RouterPingJob[] = [];
@@ -139,21 +139,33 @@ export class Router implements DeviceModel {
     cfg: { ip?: Ipv4; mask?: Ipv4; up?: boolean },
   ): void {
     const cur = this.ifaces.get(port) ?? { ip: null, mask: null, up: true };
-    this.ifaces.set(port, {
+    const next: IfaceCfg = {
       ip: cfg.ip !== undefined ? cfg.ip : cur.ip,
       mask: cfg.mask !== undefined ? cfg.mask : cur.mask,
       up: cfg.up !== undefined ? cfg.up : cur.up,
-    });
-    this.rebuildRib();
+    };
+    // Rebuild from the candidate table first; commit only when it succeeds,
+    // so the interface and the forwarding RIB never diverge.
+    const candidate = new Map(this.ifaces);
+    candidate.set(port, next);
+    const rib = this.buildRib(candidate, this.statics);
+    this.ifaces.set(port, next);
+    this.rib = rib;
   }
 
   /** Add (or replace) a static route. */
   addStaticRoute(prefix: Ipv4Prefix, via: RouteVia): void {
     const rec = { prefix, via };
     const i = this.statics.findIndex((r) => r.prefix === prefix);
-    if (i >= 0) this.statics[i] = rec;
-    else this.statics.push(rec);
-    this.rebuildRib();
+    const next =
+      i >= 0
+        ? this.statics.map((r, idx) => (idx === i ? rec : r))
+        : [...this.statics, rec];
+    // Rebuild first; commit the record only when the RIB accepts it, so a
+    // malformed prefix can never poison the table and brick the device.
+    const rib = this.buildRib(this.ifaces, next);
+    this.statics = next;
+    this.rib = rib;
   }
 
   attach(ctx: DeviceContext): void {
@@ -383,18 +395,25 @@ export class Router implements DeviceModel {
     });
   }
 
-  /** Rebuild the RIB from the interface table and static routes. */
-  private rebuildRib(): void {
+  /**
+   * Build a RIB from `ifaces` and `statics`. Throws on a malformed static
+   * prefix (`net/rib.ts`'s `parsePrefix`); callers commit their mutation only
+   * after this returns, so a failure leaves the device state untouched.
+   */
+  private buildRib(
+    ifaces: Iterable<[PortId, IfaceCfg]>,
+    statics: Iterable<{ prefix: Ipv4Prefix; via: RouteVia }>,
+  ): Rib {
     const rib = new Rib();
-    for (const [port, cfg] of this.ifaces) {
+    for (const [port, cfg] of ifaces) {
       if (cfg.ip !== null && cfg.mask !== null) {
         rib.addConnected(networkOf(cfg.ip, cfg.mask), port);
       }
     }
-    for (const r of this.statics) {
+    for (const r of statics) {
       rib.addStatic(r.prefix, r.via);
     }
-    this.rib = rib;
+    return rib;
   }
 
   /** All interface rows: the ports, then any extra configured keys. */

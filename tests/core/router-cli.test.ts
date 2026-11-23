@@ -288,4 +288,61 @@ describe("Router CLI", () => {
     expect(out).toContain("ip address 10.0.0.1 255.255.255.0");
     expect(out).toContain("ip route 10.99.0.0/24");
   });
+
+  it("rejects a typo'd ip route without bricking the router", () => {
+    const r = new Router("R1");
+    const cli = makeRouterCli(r);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+
+    // Typo'd static route (prefix missing /24): pinned nomatch error,
+    // the mode stack is intact, and nothing is stored.
+    let out = cli.exec("ip route 10.0.1.0 10.0.0.2");
+    expect(out).toBe(ERR_NOMATCH);
+    expect(cli.prompt).toBe("R1(config)#");
+
+    // The very next valid config command still works (no stale error).
+    cli.exec("interface Gi0/0");
+    expect(cli.prompt).toBe("R1(config-if)#");
+    out = cli.exec("ip address 10.0.0.1 255.255.255.0");
+    expect(out).toBe("");
+    cli.exec("end");
+
+    // show ip route lists only the real connected route — no phantom 10.0.1.0.
+    const routes = cli.exec("show ip route");
+    expect(routes).toContain("10.0.0.0/24");
+    expect(routes).not.toContain("10.0.1.0");
+  });
+
+  it("rejects garbage ip address and never installs a 0.0.0.0/0 route", () => {
+    const r = new Router("R1");
+    const cli = makeRouterCli(r);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/0");
+
+    const out = cli.exec("ip address garbage garbage");
+    expect(out).toBe(ERR_NOMATCH);
+    cli.exec("end");
+
+    // No phantom default route hijacks forwarding...
+    const routes = cli.exec("show ip route");
+    expect(routes).not.toContain("0.0.0.0/0");
+    // ...and the interface never gained a garbage address.
+    const gi00 = r.getState().interfaces.find((i) => i.port === "Gi0/0");
+    expect(gi00?.ip).toBeNull();
+  });
+
+  it("rejects an out-of-range or non-existent ip route via", () => {
+    const r = new Router("R1");
+    const cli = makeRouterCli(r);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    // Bad via (octet out of range) with a good prefix.
+    expect(cli.exec("ip route 10.0.9.0/24 300.300.300.300")).toBe(ERR_NOMATCH);
+    // Bad via (not a real port) with a good prefix.
+    expect(cli.exec("ip route 10.0.9.0/24 NoSuchPort")).toBe(ERR_NOMATCH);
+    cli.exec("end");
+    expect(cli.exec("show ip route")).not.toContain("10.0.9.0");
+  });
 });

@@ -3,12 +3,9 @@ import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
 import { CliEngine } from "./engine";
 import { formatPing } from "./formatPing";
 import type { CommandDef } from "./registry";
+import { isIpv4, isPrefix } from "./validators";
 
 const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
-
-function isIpv4(s: string): boolean {
-  return /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(s);
-}
 
 function formatShowRoute(state: RouterState): string {
   const lines = ["Codes: C - connected, S - static"];
@@ -77,6 +74,7 @@ export function routerCommands(r: Router): CommandDef[] {
       modes: ["config-if"],
       help: "Set the IP address and subnet mask",
       run: (args, ctx) => {
+        if (!isIpv4(args.ip) || !isIpv4(args.mask)) return ERR_NOMATCH;
         const iface = ctx.currentInterface();
         if (iface !== null) r.setInterface(iface, { ip: args.ip, mask: args.mask });
       },
@@ -104,10 +102,19 @@ export function routerCommands(r: Router): CommandDef[] {
       modes: ["config"],
       help: "Add a static route",
       run: (args) => {
-        const via = isIpv4(args.via)
-          ? ({ nextHop: args.via } as const)
-          : ({ outPort: args.via } as const);
-        r.addStaticRoute(args.prefix, via);
+        // Reject a malformed prefix (e.g. `10.0.1.0` with no `/len`) before
+        // it can poison the RIB and brick every later config command.
+        if (!isPrefix(args.prefix)) return ERR_NOMATCH;
+        // Via is either a strict IPv4 next hop or an existing output port.
+        if (isIpv4(args.via)) {
+          r.addStaticRoute(args.prefix, { nextHop: args.via });
+          return;
+        }
+        if (r.ports.some((p) => p.id === args.via)) {
+          r.addStaticRoute(args.prefix, { outPort: args.via });
+          return;
+        }
+        return ERR_NOMATCH;
       },
     },
     {

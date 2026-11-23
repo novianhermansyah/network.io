@@ -3,6 +3,9 @@ import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
 import { CliEngine } from "./engine";
 import { formatPing } from "./formatPing";
 import type { CommandDef } from "./registry";
+import { isIpv4 } from "./validators";
+
+const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
 
 function formatIp(state: PcState): string {
   return [
@@ -28,6 +31,9 @@ export function pcCommands(pc: Pc): CommandDef[] {
       modes: ["user"],
       help: "Set the IP address and subnet mask",
       run: (args) => {
+        // Reject garbage (e.g. `ip address garbage garbage`) that would
+        // otherwise be stored verbatim and yield a 0.0.0.0/0 network.
+        if (!isIpv4(args.ip) || !isIpv4(args.mask)) return ERR_NOMATCH;
         pc.setIp(args.ip, args.mask);
       },
     },

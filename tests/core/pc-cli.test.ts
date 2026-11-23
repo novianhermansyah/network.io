@@ -53,6 +53,16 @@ describe("PC CLI", () => {
     expect(cli.exec("frobnicate")).toBe("% Invalid input detected at '^' marker.");
   });
 
+  it("rejects garbage ip address and stores nothing", () => {
+    const pc = new Pc("pc1");
+    const cli = makePcCli(pc);
+    const out = cli.exec("ip address garbage garbage");
+    expect(out).toBe("% Invalid input detected at '^' marker.");
+    // State gained nothing — no garbage ip/mask, so no 0.0.0.0/0 network.
+    expect(pc.getState().ip).toBeNull();
+    expect(pc.getState().mask).toBeNull();
+  });
+
   it("walks the mode ladder and prompts follow", () => {
     const cli = new CliEngine({
       name: "X",
