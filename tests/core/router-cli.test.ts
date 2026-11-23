@@ -110,6 +110,15 @@ describe("Router CLI", () => {
     // '!'-heavy: at least 4 of 5 succeeded.
     const bangs = (out.match(/!/g) || []).length;
     expect(bangs).toBeGreaterThanOrEqual(4);
+
+    // End-to-end ping from PC1 through R1 to PC2 (CLI-only config).
+    pc1Cli.attachAdvance((ms) => engine.advance(ms));
+    const e2eOut = pc1Cli.exec("ping 10.0.1.10");
+    expect(e2eOut).toContain("Sending 5");
+    expect(e2eOut).toContain("!");
+    expect(e2eOut).toContain("Success rate is");
+    const e2eBangs = (e2eOut.match(/!/g) || []).length;
+    expect(e2eBangs).toBeGreaterThanOrEqual(4);
   });
 
   it("cli_error_recovery_keeps_mode_stack_sane", () => {

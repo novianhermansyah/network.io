@@ -7,13 +7,15 @@ import type { EthernetFrame, IcmpEcho, Ipv4Packet } from "../frame";
 import { ArpAgent } from "../net/arp";
 import type { Ipv4, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
+import {
+  PING_COUNT,
+  PING_INTERVAL_MS,
+  PING_TIMEOUT_MS,
+  schedulePing,
+} from "./pingScaffold";
 
-/** Echo requests sent per `ping()` unless overridden. */
-export const PING_COUNT = 5;
-/** Delay between echo requests, in milliseconds. */
-export const PING_INTERVAL_MS = 1000;
-/** How long a single echo waits for its reply, in milliseconds. */
-export const PING_TIMEOUT_MS = 2000;
+export { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS };
+
 /** Initial IP TTL on originated packets. */
 export const DEFAULT_TTL = 64;
 
@@ -174,12 +176,16 @@ export class Pc implements DeviceModel {
     const timeoutMs = opts?.timeoutMs ?? PING_TIMEOUT_MS;
     const job = new PingJobImpl(this.nextIcmpId++, dst, count, timeoutMs);
     this.jobs.push(job);
-    for (let seq = 0; seq < count; seq++) {
-      ctx.schedule(seq * intervalMs, () => this.runAttempt(job, seq));
-    }
-    ctx.schedule((count - 1) * intervalMs + timeoutMs, () => {
-      job.doneFlag = true;
-    });
+    schedulePing(
+      ctx,
+      count,
+      intervalMs,
+      timeoutMs,
+      (seq) => this.runAttempt(job, seq),
+      () => {
+        job.doneFlag = true;
+      },
+    );
     return job;
   }
 

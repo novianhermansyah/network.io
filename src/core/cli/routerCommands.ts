@@ -1,29 +1,13 @@
 import type { Router, RouterState } from "../devices/router";
-import {
-  PING_COUNT,
-  PING_INTERVAL_MS,
-  PING_TIMEOUT_MS,
-} from "../devices/pc";
-import type { PingResult } from "../devices/pc";
+import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
 import { CliEngine } from "./engine";
+import { formatPing } from "./formatPing";
 import type { CommandDef } from "./registry";
 
 const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
 
 function isIpv4(s: string): boolean {
   return /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(s);
-}
-
-/** Format one finished ping job as IOS-style output (same as Task 5). */
-function formatPing(dst: string, result: PingResult): string {
-  const marks =
-    "!".repeat(result.received) + ".".repeat(PING_COUNT - result.received);
-  const percent = Math.floor((result.received * 100) / PING_COUNT);
-  return [
-    `Sending ${PING_COUNT}, 100-byte ICMP Echos to ${dst}, timeout is ${PING_TIMEOUT_MS / 1000} seconds:`,
-    marks,
-    `Success rate is ${percent} percent (${result.received}/${PING_COUNT})`,
-  ].join("\n");
 }
 
 function formatShowRoute(state: RouterState): string {

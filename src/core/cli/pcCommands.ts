@@ -1,25 +1,8 @@
-import type { Pc, PcState, PingResult } from "../devices/pc";
-import {
-  PING_COUNT,
-  PING_INTERVAL_MS,
-  PING_TIMEOUT_MS,
-} from "../devices/pc";
+import type { Pc, PcState } from "../devices/pc";
+import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
 import { CliEngine } from "./engine";
+import { formatPing } from "./formatPing";
 import type { CommandDef } from "./registry";
-
-/** Format one finished ping job as IOS-style output. */
-function formatPing(dst: string, result: PingResult): string {
-  // `!` per reply, `.` per timeout. PingResult carries no per-seq
-  // outcomes, so replies are listed first.
-  const marks =
-    "!".repeat(result.received) + ".".repeat(PING_COUNT - result.received);
-  const percent = Math.floor((result.received * 100) / PING_COUNT);
-  return [
-    `Sending ${PING_COUNT}, 100-byte ICMP Echos to ${dst}, timeout is ${PING_TIMEOUT_MS / 1000} seconds:`,
-    marks,
-    `Success rate is ${percent} percent (${result.received}/${PING_COUNT})`,
-  ].join("\n");
-}
 
 function formatIp(state: PcState): string {
   return [

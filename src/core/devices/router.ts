@@ -9,13 +9,14 @@ import { Rib, inSubnet, networkOf } from "../net/rib";
 import type { RouteVia } from "../net/rib";
 import type { Ipv4, Ipv4Prefix, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
+import { DEFAULT_TTL } from "./pc";
+import type { PingJob, PingResult } from "./pc";
 import {
-  DEFAULT_TTL,
   PING_COUNT,
   PING_INTERVAL_MS,
   PING_TIMEOUT_MS,
-} from "./pc";
-import type { PingJob, PingResult } from "./pc";
+  schedulePing,
+} from "./pingScaffold";
 
 /** Default number of router ports. */
 export const ROUTER_PORT_COUNT = 4;
@@ -119,12 +120,16 @@ export class Router implements DeviceModel {
     const timeoutMs = opts?.timeoutMs ?? PING_TIMEOUT_MS;
     const job = new RouterPingJob(this.nextPingIcmpId++, dst, count);
     this.pingJobs.push(job);
-    for (let seq = 0; seq < count; seq++) {
-      ctx.schedule(seq * intervalMs, () => this.sendPingEcho(job, seq));
-    }
-    ctx.schedule((count - 1) * intervalMs + timeoutMs, () => {
-      job.doneFlag = true;
-    });
+    schedulePing(
+      ctx,
+      count,
+      intervalMs,
+      timeoutMs,
+      (seq) => this.sendPingEcho(job, seq),
+      () => {
+        job.doneFlag = true;
+      },
+    );
     return job;
   }
 
