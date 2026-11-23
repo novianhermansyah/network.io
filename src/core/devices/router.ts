@@ -102,6 +102,8 @@ export class Router implements DeviceModel {
       now: () => ctx.now(),
       localMac: (ip) => this.macForIp(ip),
       sendTo: (port, pkt) => {
+        // Admin-down egress: no ARP (request or reply) leaves the port.
+        if (!this.isUp(port)) return;
         // The sending interface stamps its identity onto ARP requests;
         // replies are already fully formed by the agent. (Task 4
         // carry-forward: requests leave the agent with empty
@@ -130,6 +132,9 @@ export class Router implements DeviceModel {
   }
 
   onFrame(port: PortId, frame: EthernetFrame): void {
+    // Admin-down ingress: nothing is delivered or forwarded, not even a
+    // frame destined to the down interface's own IP.
+    if (!this.isUp(port)) return;
     if (frame.dstMac !== this.macOf(port) && frame.dstMac !== BROADCAST_MAC) {
       return;
     }
@@ -246,6 +251,9 @@ export class Router implements DeviceModel {
 
   /** Put `pkt` on `outPort` once `arpTarget`'s MAC is known. */
   private sendIp(outPort: PortId, arpTarget: Ipv4, pkt: Ipv4Packet): void {
+    // Admin-down egress: nothing is sent and the next hop is not
+    // ARP-resolved through the port.
+    if (!this.isUp(outPort)) return;
     const mac = this.arpAgent?.lookup(arpTarget) ?? null;
     if (mac !== null) {
       this.emit(outPort, mac, pkt);
@@ -262,6 +270,7 @@ export class Router implements DeviceModel {
 
   /** Put an IPv4 packet on the wire as a fresh Ethernet frame. */
   private emit(outPort: PortId, dstMac: Mac, pkt: Ipv4Packet): void {
+    if (!this.isUp(outPort)) return;
     this.ctx?.send(outPort, {
       kind: "ethernet",
       srcMac: this.macOf(outPort),
@@ -305,6 +314,14 @@ export class Router implements DeviceModel {
       rows.push({ port, ip: cfg.ip, mask: cfg.mask, up: cfg.up });
     }
     return rows;
+  }
+
+  /**
+   * Whether `port` may carry traffic. `up: false` is admin-down and gates
+   * both directions in the model; unconfigured ports are up.
+   */
+  private isUp(port: PortId): boolean {
+    return this.ifaces.get(port)?.up ?? true;
   }
 
   /** The MAC of `port`, derived deterministically from the ids. */

@@ -288,4 +288,88 @@ describe("Router", () => {
       }
     }
   });
+
+  it("stops forwarding and ARP out of an admin-down interface until it is enabled", () => {
+    const engine = new SimulationEngine();
+    const pc1 = new Pc("pc1");
+    const r1 = new Router("R1");
+    const pc2 = new Pc("pc2");
+    engine.addDevice(pc1);
+    engine.addDevice(r1);
+    engine.addDevice(pc2);
+    engine.addLink(
+      { deviceId: "pc1", port: "Eth0" },
+      { deviceId: "R1", port: "Gi0/0" },
+    );
+    engine.addLink(
+      { deviceId: "R1", port: "Gi0/1" },
+      { deviceId: "pc2", port: "Eth0" },
+    );
+    pc1.setIp("10.0.0.10", "255.255.255.0");
+    pc1.setGateway("10.0.0.1");
+    pc2.setIp("10.0.1.10", "255.255.255.0");
+    pc2.setGateway("10.0.1.1");
+    r1.setInterface("Gi0/0", { ip: "10.0.0.1", mask: "255.255.255.0" });
+    // Gi0/1 is admin-down.
+    r1.setInterface("Gi0/1", {
+      ip: "10.0.1.1",
+      mask: "255.255.255.0",
+      up: false,
+    });
+
+    const down = pc1.ping("10.0.1.10");
+    engine.advance(pingJobMs());
+    expect(down.done).toBe(true);
+    expect(down.result.received).toBe(0);
+    // Not even an ARP request escaped the admin-down port.
+    expect(pc2.getState().arp).toEqual([]);
+
+    r1.setInterface("Gi0/1", { up: true });
+    const up = pc1.ping("10.0.1.10");
+    engine.advance(pingJobMs());
+    expect(up.done).toBe(true);
+    expect(up.result.received).toBe(5);
+  });
+
+  it("drops frames arriving on an admin-down interface", () => {
+    const engine = new SimulationEngine();
+    const pc1 = new Pc("pc1");
+    const r1 = new Router("R1");
+    const pc2 = new Pc("pc2");
+    engine.addDevice(pc1);
+    engine.addDevice(r1);
+    engine.addDevice(pc2);
+    engine.addLink(
+      { deviceId: "pc1", port: "Eth0" },
+      { deviceId: "R1", port: "Gi0/0" },
+    );
+    engine.addLink(
+      { deviceId: "R1", port: "Gi0/1" },
+      { deviceId: "pc2", port: "Eth0" },
+    );
+    pc1.setIp("10.0.0.10", "255.255.255.0");
+    pc1.setGateway("10.0.0.1");
+    pc2.setIp("10.0.1.10", "255.255.255.0");
+    pc2.setGateway("10.0.1.1");
+    r1.setInterface("Gi0/0", { ip: "10.0.0.1", mask: "255.255.255.0" });
+    r1.setInterface("Gi0/1", { ip: "10.0.1.1", mask: "255.255.255.0" });
+
+    // Warm-up: routing works and PC2 caches its gateway's MAC, so the
+    // later echoes really reach the router's Gi0/1.
+    const warm = pc2.ping("10.0.0.10");
+    engine.advance(pingJobMs());
+    expect(warm.result.received).toBe(5);
+
+    r1.setInterface("Gi0/1", { up: false });
+
+    // Transit frame arriving on the admin-down port must be dropped.
+    const transit = pc2.ping("10.0.0.10");
+    engine.advance(pingJobMs());
+    expect(transit.result.received).toBe(0);
+
+    // Even dst matching the down interface's IP gets no local delivery.
+    const local = pc2.ping("10.0.1.1");
+    engine.advance(pingJobMs());
+    expect(local.result.received).toBe(0);
+  });
 });
