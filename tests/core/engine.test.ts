@@ -179,4 +179,82 @@ describe("SimulationEngine", () => {
       port: "p0",
     });
   });
+
+  it("addLink() throws when the second endpoint is busy and leaves the registry clean", () => {
+    const engine = new SimulationEngine();
+    const a = new RecordingDevice("a");
+    const b = new RecordingDevice("b");
+    const c = new RecordingDevice("c");
+    const d = new RecordingDevice("d");
+    for (const dev of [a, b, c, d]) engine.addDevice(dev);
+    const busy = engine.addLink(
+      { deviceId: "a", port: "p0" },
+      { deviceId: "b", port: "p0" },
+    );
+
+    expect(() =>
+      engine.addLink({ deviceId: "c", port: "p0" }, { deviceId: "b", port: "p0" }),
+    ).toThrow(/port already has a link/);
+
+    // Registry unchanged: c.p0 was never registered, busy link intact.
+    expect(engine.linkOf({ deviceId: "c", port: "p0" })).toBeUndefined();
+    expect(engine.linkOf({ deviceId: "a", port: "p0" })).toBe(busy);
+    expect(engine.linkOf({ deviceId: "b", port: "p0" })).toBe(busy);
+
+    // The previously-free port is still usable afterwards.
+    const link = engine.addLink(
+      { deviceId: "c", port: "p0" },
+      { deviceId: "d", port: "p0" },
+    );
+    expect(engine.linkOf({ deviceId: "c", port: "p0" })).toBe(link);
+  });
+
+  it("addLink() throws when the first endpoint is busy and leaves the registry clean", () => {
+    const engine = new SimulationEngine();
+    const a = new RecordingDevice("a");
+    const b = new RecordingDevice("b");
+    const c = new RecordingDevice("c");
+    const d = new RecordingDevice("d");
+    for (const dev of [a, b, c, d]) engine.addDevice(dev);
+    const busy = engine.addLink(
+      { deviceId: "a", port: "p0" },
+      { deviceId: "b", port: "p0" },
+    );
+
+    expect(() =>
+      engine.addLink({ deviceId: "a", port: "p0" }, { deviceId: "c", port: "p0" }),
+    ).toThrow(/port already has a link/);
+
+    expect(engine.linkOf({ deviceId: "c", port: "p0" })).toBeUndefined();
+    expect(engine.linkOf({ deviceId: "a", port: "p0" })).toBe(busy);
+    expect(engine.linkOf({ deviceId: "b", port: "p0" })).toBe(busy);
+
+    const link = engine.addLink(
+      { deviceId: "c", port: "p0" },
+      { deviceId: "d", port: "p0" },
+    );
+    expect(engine.linkOf({ deviceId: "c", port: "p0" })).toBe(link);
+  });
+
+  it("addLink() rejects same-ref endpoints without side effects", () => {
+    const engine = new SimulationEngine();
+    const a = new RecordingDevice("a");
+    engine.addDevice(a);
+
+    expect(() =>
+      engine.addLink(
+        { deviceId: "a", port: "p0" },
+        { deviceId: "a", port: "p0" },
+      ),
+    ).toThrow();
+    expect(engine.linkOf({ deviceId: "a", port: "p0" })).toBeUndefined();
+
+    const b = new RecordingDevice("b");
+    engine.addDevice(b);
+    const link = engine.addLink(
+      { deviceId: "a", port: "p0" },
+      { deviceId: "b", port: "p0" },
+    );
+    expect(engine.linkOf({ deviceId: "a", port: "p0" })).toBe(link);
+  });
 });

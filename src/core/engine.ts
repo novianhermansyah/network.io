@@ -28,14 +28,26 @@ export class SimulationEngine {
   }
 
   /**
-   * Connect two device ports and return the Link. Throws when either
-   * port already has a link.
+   * Connect two device ports and return the Link. Throws when the two
+   * refs are equal or either port already has a link; validation is
+   * atomic, so a failed call leaves the registry unchanged.
    */
   addLink(
     a: EndpointRef,
     b: EndpointRef,
     opts?: { latencyMs?: number },
   ): Link {
+    const keyA = endpointKey(a);
+    const keyB = endpointKey(b);
+    if (keyA === keyB) {
+      throw new Error(`link endpoints must be distinct: ${a.deviceId}:${a.port}`);
+    }
+    if (this.linksByEndpoint.has(keyA)) {
+      throw new Error(`port already has a link: ${a.deviceId}:${a.port}`);
+    }
+    if (this.linksByEndpoint.has(keyB)) {
+      throw new Error(`port already has a link: ${b.deviceId}:${b.port}`);
+    }
     const link = new Link(a, b, opts);
     link.bind({
       now: () => this.t,
@@ -43,13 +55,8 @@ export class SimulationEngine {
       deviceFor: (ref) => this.devices.get(ref.deviceId),
       log: (msg) => this.log(msg),
     });
-    for (const ref of [a, b]) {
-      const key = endpointKey(ref);
-      if (this.linksByEndpoint.has(key)) {
-        throw new Error(`port already has a link: ${ref.deviceId}:${ref.port}`);
-      }
-      this.linksByEndpoint.set(key, link);
-    }
+    this.linksByEndpoint.set(keyA, link);
+    this.linksByEndpoint.set(keyB, link);
     return link;
   }
 
