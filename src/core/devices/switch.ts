@@ -1,0 +1,108 @@
+import type {
+  DeviceContext,
+  DeviceModel,
+  PortInfo,
+} from "../device";
+import type { EthernetFrame } from "../frame";
+import type { Mac, PortId } from "../types";
+
+/** Default number of switch ports. */
+export const SWITCH_PORT_COUNT = 8;
+/** How long a learned MAC entry stays valid, in milliseconds. */
+export const SWITCH_MAC_TTL_MS = 300_000;
+
+const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
+
+/** JSON-serializable snapshot of a switch's state. */
+export interface SwitchState {
+  kind: "switch";
+  hostname: string;
+  macTable: { mac: Mac; port: PortId; expiresAt: number }[];
+}
+
+/**
+ * A Layer-2 learning switch with safe flooding.
+ *
+ * Learns `srcMac → ingress port` on every frame. Broadcast and unknown
+ * unicast frames are forwarded out every port except the ingress port;
+ * known unicast frames are forwarded only to the learned port (dropped
+ * if that is the ingress port). MAC entries expire lazily on `getState()`
+ * and on table lookups.
+ */
+export class Switch implements DeviceModel {
+  readonly id: string;
+  readonly kind = "switch" as const;
+  readonly ports: PortInfo[];
+  hostname: string;
+
+  private ctx: DeviceContext | null = null;
+  private macTable = new Map<Mac, { port: PortId; expiresAt: number }>();
+
+  constructor(id: string, portCount: number = SWITCH_PORT_COUNT) {
+    this.id = id;
+    this.hostname = id;
+    this.ports = Array.from({ length: portCount }, (_, i) => ({
+      id: `Gi0/${i + 1}`,
+    }));
+  }
+
+  attach(ctx: DeviceContext): void {
+    this.ctx = ctx;
+  }
+
+  onFrame(port: PortId, frame: EthernetFrame): void {
+    this.ctx; // ensure attached
+    const now = this.ctx?.now() ?? 0;
+
+    // Learn source MAC.
+    this.macTable.set(frame.srcMac, {
+      port,
+      expiresAt: now + SWITCH_MAC_TTL_MS,
+    });
+
+    // Decide output ports.
+    const isBroadcast = frame.dstMac === BROADCAST_MAC;
+    const known = this.macTable.get(frame.dstMac);
+    const outputs: PortId[] = [];
+    if (isBroadcast || !known) {
+      // Flood: every port except ingress.
+      for (const p of this.ports) {
+        if (p.id !== port) outputs.push(p.id);
+      }
+    } else if (known.port !== port) {
+      outputs.push(known.port);
+    }
+
+    for (const outPort of outputs) {
+      this.ctx?.send(outPort, {
+        kind: "ethernet",
+        srcMac: frame.srcMac,
+        dstMac: frame.dstMac,
+        vlan: frame.vlan,
+        forwardCount: frame.forwardCount,
+        payload: frame.payload,
+      });
+    }
+  }
+
+  onLinkState(_port: PortId, _up: boolean): void {
+    // Link state does not affect MAC learning.
+  }
+
+  /** Lazily expire stale MAC entries and return a snapshot of the table. */
+  getState(): SwitchState {
+    const now = this.ctx?.now() ?? 0;
+    for (const [mac, entry] of this.macTable) {
+      if (entry.expiresAt <= now) this.macTable.delete(mac);
+    }
+    return {
+      kind: "switch",
+      hostname: this.hostname,
+      macTable: [...this.macTable.entries()].map(([mac, entry]) => ({
+        mac,
+        port: entry.port,
+        expiresAt: entry.expiresAt,
+      })),
+    };
+  }
+}

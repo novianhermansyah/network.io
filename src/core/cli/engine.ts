@@ -25,16 +25,19 @@ export class CliEngine {
   private readonly enableCommand: boolean;
   private stack: ModeEntry[];
   private advanceFn: ((ms: number) => void) | null = null;
+  private onHostnameChange: ((name: string) => void) | null = null;
 
   constructor(cfg: {
     name: string;
     commands: CommandDef[];
     initialMode?: CliMode;
     enableCommand?: boolean;
+    onHostnameChange?: (name: string) => void;
   }) {
     this.name = cfg.name;
     this.commands = cfg.commands;
     this.enableCommand = cfg.enableCommand ?? false;
+    this.onHostnameChange = cfg.onHostnameChange ?? null;
     this.stack = [{ mode: cfg.initialMode ?? "user", iface: null }];
     for (const def of cfg.commands) this.registry.add(def);
   }
@@ -111,6 +114,7 @@ export class CliEngine {
     }
     if (tokens.length === 2 && tokens[0] === "hostname") {
       this.name = tokens[1];
+      this.onHostnameChange?.(this.name);
       return "";
     }
     return undefined;
