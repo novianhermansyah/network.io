@@ -187,7 +187,7 @@ JSON — the same mirror the `show` commands render. The grammar:
 | `mask` | pc | Configured subnet mask or `null` | `mask` `eq` `"255.255.255.0"` |
 | `gateway` | pc | Default gateway or `null` | `gateway` `eq` `"10.0.10.1"` |
 | `arp` | pc | ARP cache: array of `{ ip, mac }` | `arp` `exists` |
-| `macTable` | switch | MAC table: array of `{ mac, port, vlan, expiresAt }` | `macTable` `contains` `{ "mac": "...", "port": "Gi0/1", "vlan": 10, "expiresAt": 0 }` |
+| `macTable` | switch | MAC table: array of `{ mac, port, vlan, expiresAt }` | `macTable` `exists` |
 | `routes` | router | RIB snapshot: array of `{ prefix, via }` | `routes` `contains` `{ "prefix": "10.0.2.0/24", "via": "via 10.0.12.2" }` |
 | `interfaces[Gi0/1]` | switch, router | The whole `interfaces[]` row with `port` `"Gi0/1"` | `interfaces[Gi0/1]` `exists` |
 | `interfaces[Gi0/1].mode` | switch | `"access"` or `"trunk"` | `interfaces[Gi0/1].mode` `eq` `"trunk"` |
@@ -204,7 +204,9 @@ carry `{ port, ip, mask, up, encapVlan }` — so `interfaces[Gi0/0].ip`,
 router port the same way, and `interfaces[Gi0/1].mask` / `up` on the
 router follow the same grammar. Arrays (`arp`, `macTable`, `routes`,
 `allowedVlans`) are terminal values: check them with `contains`, `eq`,
-or `exists` as a whole.
+or `exists` as a whole. One caveat: whole-row `contains` on `macTable`
+also compares the volatile `expiresAt` timestamp, so capture (or
+`exists`) is the practical path for MAC-table objectives.
 
 ## The five ops
 
