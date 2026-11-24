@@ -64,9 +64,13 @@ export function routerCommands(r: Router): CommandDef[] {
       modes: ["config"],
       help: "Configure an interface",
       run: (args, ctx) => {
-        const valid = r.ports.some((p) => p.id === args.name);
-        if (!valid) return ERR_NOMATCH;
-        ctx.setMode("config-if", { interface: args.name });
+        // Parameter values match exactly but case-insensitively: `int gi0/0`
+        // finds port Gi0/0 and enters config-if scoped to the real port id.
+        const port = r.ports.find(
+          (p) => p.id.toLowerCase() === args.name.toLowerCase(),
+        );
+        if (!port) return ERR_NOMATCH;
+        ctx.setMode("config-if", { interface: port.id });
       },
     },
     {

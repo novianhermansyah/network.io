@@ -41,6 +41,13 @@ interface ParsedPattern {
   literalCount: number;
 }
 
+/** Result of matching typed tokens against the registry. */
+export type MatchResult =
+  | { def: CommandDef; args: Record<string, string> }
+  | "incomplete"
+  | "nomatch"
+  | { ambiguous: string };
+
 function isParam(token: string): boolean {
   return /^<.+>$/.test(token);
 }
@@ -54,12 +61,22 @@ function parsePattern(pattern: string): ParsedPattern {
 }
 
 /**
- * Table of `CommandDef`s with token-pattern matching.
+ * Table of `CommandDef`s with token-pattern matching and IOS-style
+ * keyword abbreviation.
  *
- * A full match beats a prefix match; among full matches, the def with
- * more literal tokens wins (first registered wins a tie); a token-prefix
- * of some def in the mode reports `'incomplete'`; anything else reports
- * `'nomatch'`.
+ * Matching rules:
+ * - LITERAL tokens match a typed token when the typed token is a
+ *   case-insensitive prefix of (or equal to) the pattern token.
+ * - PARAM (`<name>`) tokens capture the typed token verbatim — parameter
+ *   values never abbreviate.
+ * - A candidate is a def in the mode whose every typed token matches;
+ *   candidates shorter than the typed list are skipped.
+ * - Precedence: an exact-full-literal match (every pattern token literal
+ *   and equal to the typed token) wins outright. Otherwise: zero
+ *   candidates -> `'nomatch'`; candidates but none with full arity ->
+ *   `'incomplete'` (tokens too few for every candidate); exactly one
+ *   candidate -> run it; two or more candidates with at least one
+ *   full-arity -> `{ ambiguous }` with the typed input.
  */
 export class CommandRegistry {
   private readonly defs: CommandDef[] = [];
@@ -70,40 +87,51 @@ export class CommandRegistry {
     this.patterns.set(def, parsePattern(def.pattern));
   }
 
-  match(
-    mode: CliMode,
-    tokens: string[],
-  ): { def: CommandDef; args: Record<string, string> } | "incomplete" | "nomatch" {
+  match(mode: CliMode, tokens: string[]): MatchResult {
     if (tokens.length === 0) return "nomatch";
-    let best: { def: CommandDef; args: Record<string, string> } | null = null;
-    let bestLiterals = -1;
-    let incomplete = false;
+    let exact: { def: CommandDef; args: Record<string, string> } | null = null;
+    let exactCount = 0;
+    const candidates: { def: CommandDef; args: Record<string, string> }[] = [];
+    let anyFull = false;
     for (const def of this.defs) {
       if (!def.modes.includes(mode)) continue;
       const p = this.patterns.get(def);
       if (!p || tokens.length > p.tokens.length) continue;
       const args: Record<string, string> = {};
       let ok = true;
+      let literalsExact = true;
       for (let i = 0; i < tokens.length; i++) {
         const pat = p.tokens[i];
         if (isParam(pat)) {
           args[pat.slice(1, -1)] = tokens[i];
-        } else if (pat !== tokens[i]) {
-          ok = false;
-          break;
+          continue;
         }
+        const typed = tokens[i].toLowerCase();
+        const literal = pat.toLowerCase();
+        if (typed === literal) continue;
+        if (literal.startsWith(typed)) {
+          literalsExact = false;
+          continue;
+        }
+        ok = false;
+        break;
       }
       if (!ok) continue;
-      if (tokens.length === p.tokens.length) {
-        if (p.literalCount > bestLiterals) {
-          best = { def, args };
-          bestLiterals = p.literalCount;
-        }
+      const full = tokens.length === p.tokens.length;
+      const allLiterals = p.literalCount === p.tokens.length;
+      if (full && literalsExact && allLiterals) {
+        exactCount++;
+        if (!exact) exact = { def, args };
       } else {
-        incomplete = true;
+        if (full) anyFull = true;
+        candidates.push({ def, args });
       }
     }
-    if (best) return best;
-    return incomplete ? "incomplete" : "nomatch";
+    if (exactCount === 1) return exact!;
+    if (exactCount > 1) return { ambiguous: tokens.join(" ") };
+    if (candidates.length === 0) return "nomatch";
+    if (!anyFull) return "incomplete";
+    if (candidates.length > 1) return { ambiguous: tokens.join(" ") };
+    return candidates[0];
   }
 }

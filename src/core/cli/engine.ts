@@ -1,11 +1,15 @@
 import type { PortId } from "../types";
-import type { CliMode, CommandContext, CommandDef } from "./registry";
+import type { CliMode, CommandContext, CommandDef, MatchResult } from "./registry";
 import { CommandRegistry } from "./registry";
 
 /** Pinned CLI error: no command matched the input line. */
 const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
 /** Pinned CLI error: the input is a token-prefix of a command but too short. */
 const ERR_INCOMPLETE = "% Incomplete command.";
+/** Pinned CLI error: the abbreviation matches more than one command. */
+const errAmbiguous = (input: string) => `% Ambiguous command: "${input}"`;
+
+const ALL_MODES: CliMode[] = ["user", "privileged", "config", "config-if"];
 
 interface ModeEntry {
   mode: CliMode;
@@ -21,6 +25,7 @@ interface ModeEntry {
 export class CliEngine {
   private name: string;
   private readonly registry = new CommandRegistry();
+  private readonly builtins = new CommandRegistry();
   private readonly commands: CommandDef[];
   private readonly enableCommand: boolean;
   private stack: ModeEntry[];
@@ -40,6 +45,7 @@ export class CliEngine {
     this.onHostnameChange = cfg.onHostnameChange ?? null;
     this.stack = [{ mode: cfg.initialMode ?? "user", iface: null }];
     for (const def of cfg.commands) this.registry.add(def);
+    this.registerBuiltIns();
   }
 
   /**
@@ -58,11 +64,16 @@ export class CliEngine {
     if (trimmed === "") return "";
     if (trimmed === "help" || trimmed.endsWith("?")) return this.helpListing();
     const tokens = trimmed.split(/\s+/);
-    const builtin = this.runBuiltIn(tokens);
-    if (builtin !== undefined) return builtin;
-    const m = this.registry.match(this.mode, tokens);
+    const builtin = this.builtins.match(this.mode, tokens);
+    if (builtin !== "nomatch") return this.render(builtin);
+    return this.render(this.registry.match(this.mode, tokens));
+  }
+
+  /** Map a match result to its pinned output string and run it if matched. */
+  private render(m: MatchResult): string {
     if (m === "incomplete") return ERR_INCOMPLETE;
     if (m === "nomatch") return ERR_NOMATCH;
+    if ("ambiguous" in m) return errAmbiguous(m.ambiguous);
     const out = m.def.run(m.args, this.makeContext());
     return typeof out === "string" ? out : "";
   }
@@ -86,38 +97,61 @@ export class CliEngine {
     return this.stack[this.stack.length - 1].mode;
   }
 
-  /** Engine built-ins, handled before registry matching. */
-  private runBuiltIn(tokens: string[]): string | undefined {
-    if (tokens.length === 1 && tokens[0] === "enable") {
-      if (!this.enableCommand) return ERR_NOMATCH;
-      if (this.mode === "user") this.pushMode("privileged", null);
-      else if (this.mode !== "privileged") return ERR_NOMATCH;
-      return "";
+  /**
+   * Engine built-ins, matched before the device registry with the same
+   * abbreviation semantics. Mode gating lives in `modes` and in whether a
+   * built-in is registered at all (`enable`-ladder only when enabled), so
+   * a built-in that cannot run falls through to the device registry and
+   * ends in the pinned nomatch error.
+   */
+  private registerBuiltIns(): void {
+    if (this.enableCommand) {
+      this.builtins.add({
+        pattern: "enable",
+        modes: ["user", "privileged"],
+        help: "Turn on privileged commands",
+        run: () => {
+          if (this.mode === "user") this.pushMode("privileged", null);
+        },
+      });
+      this.builtins.add({
+        pattern: "end",
+        modes: ["privileged", "config", "config-if"],
+        help: "Return to privileged EXEC mode",
+        run: () => {
+          // Unwind every config level back to privileged EXEC, keeping the
+          // user -> privileged ladder below it intact.
+          const idx = this.stack.findIndex((e) => e.mode === "privileged");
+          if (idx >= 0) this.stack.length = idx + 1;
+          else this.stack = [{ mode: "privileged", iface: null }];
+        },
+      });
+      this.builtins.add({
+        pattern: "configure terminal",
+        modes: ["privileged"],
+        help: "Enter configuration mode",
+        run: () => {
+          this.pushMode("config", null);
+        },
+      });
     }
-    if (tokens.length === 1 && tokens[0] === "exit") {
-      this.popMode();
-      return "";
-    }
-    if (tokens.length === 1 && tokens[0] === "end") {
-      if (!this.enableCommand || this.mode === "user") return ERR_NOMATCH;
-      // Unwind every config level back to privileged EXEC, keeping the
-      // user -> privileged ladder below it intact.
-      const idx = this.stack.findIndex((e) => e.mode === "privileged");
-      if (idx >= 0) this.stack.length = idx + 1;
-      else this.stack = [{ mode: "privileged", iface: null }];
-      return "";
-    }
-    if (tokens.length === 2 && tokens[0] === "configure" && tokens[1] === "terminal") {
-      if (!this.enableCommand || this.mode !== "privileged") return ERR_NOMATCH;
-      this.pushMode("config", null);
-      return "";
-    }
-    if (tokens.length === 2 && tokens[0] === "hostname") {
-      this.name = tokens[1];
-      this.onHostnameChange?.(this.name);
-      return "";
-    }
-    return undefined;
+    this.builtins.add({
+      pattern: "exit",
+      modes: ALL_MODES,
+      help: "Exit one mode level",
+      run: () => {
+        this.popMode();
+      },
+    });
+    this.builtins.add({
+      pattern: "hostname <name>",
+      modes: ALL_MODES,
+      help: "Set the device name",
+      run: (args) => {
+        this.name = args.name;
+        this.onHostnameChange?.(this.name);
+      },
+    });
   }
 
   /** Help strings of the current mode's registered commands. */
