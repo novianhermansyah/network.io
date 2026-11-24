@@ -1,0 +1,92 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Static Routing Between Two LANs",
+    "difficulty": 2,
+    "tags": ["static-routing"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "R1", "kind": "router", "cell": [1, 0] },
+      { "id": "R2", "kind": "router", "cell": [2, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "R2", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.1.10 255.255.255.0", "ip default-gateway 10.0.1.1"],
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.12.1 255.255.255.0",
+      "exit",
+      "end"
+    ],
+    "R2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.12.2 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.2.1 255.255.255.0",
+      "exit",
+      "end"
+    ],
+    "PC2": ["ip address 10.0.2.10 255.255.255.0", "ip default-gateway 10.0.2.1"]
+  },
+  "objectives": [
+    {
+      "id": "r1-static-route",
+      "title": "Add a static route on R1",
+      "text": "PC1 (10.0.1.10) and PC2 (10.0.2.10) sit behind two different routers\nand cannot reach each other yet. The network is cabled and fully\naddressed: R1 Gi0/0 is 10.0.1.1/24 (PC1's gateway), R1 Gi0/1 is\n10.0.12.1/24, and R2 answers on the shared link with 10.0.12.2/24.\n\nRouters forward only to networks they know, and R1 has no entry for\nPC2's network 10.0.2.0/24. Teach it with a static route pointing at R2:\n\nenable\nconfigure terminal\nip route 10.0.2.0/24 10.0.12.2\nend\n\nThe next hop, 10.0.12.2, is R2's address on the link between the two\nrouters. Confirm with show ip route: 10.0.2.0/24 must appear as a static\nroute (S).",
+      "check": {
+        "type": "config-match",
+        "device": "R1",
+        "path": "routes",
+        "op": "contains",
+        "value": { "prefix": "10.0.2.0/24", "via": "via 10.0.12.2" }
+      }
+    },
+    {
+      "id": "r2-static-route",
+      "title": "Add a static route on R2",
+      "text": "Replies need a way home: R2 has no entry for PC1's network 10.0.1.0/24\neither. Add the mirror-image static route on R2, pointing back at R1's\naddress on the shared link:\n\nenable\nconfigure terminal\nip route 10.0.1.0/24 10.0.12.1\nend\n\nThen verify the full path on PC1:\n\nping 10.0.2.10\n\nexpecting \"Success rate is 100 percent (5/5)\" — out via R1's route,\nback via R2's.",
+      "check": {
+        "type": "config-match",
+        "device": "R2",
+        "path": "routes",
+        "op": "contains",
+        "value": { "prefix": "10.0.1.0/24", "via": "via 10.0.12.1" }
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "r1-static-route",
+      "text": "ip route <network> <next-hop> goes in global configuration mode (after configure terminal). The next hop is R2's interface on the router-to-router link: 10.0.12.2."
+    },
+    {
+      "for": "r2-static-route",
+      "text": "The return route mirrors the first: ip route 10.0.1.0/24 10.0.12.1 on R2. Both statics must exist before the ping succeeds in both directions."
+    }
+  ]
+}

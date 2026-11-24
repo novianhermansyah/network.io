@@ -1,0 +1,125 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Inter-VLAN Routing with Router-on-a-Stick",
+    "difficulty": 3,
+    "tags": ["vlan", "inter-vlan"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC-A", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "R1", "kind": "router", "cell": [2, 0] },
+      { "id": "SW2", "kind": "switch", "cell": [3, 0] },
+      { "id": "PC-B", "kind": "pc", "cell": [4, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "SW2", "port": "Gi0/2" }
+      },
+      {
+        "a": { "deviceId": "SW2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC-B", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC-A": ["ip address 10.0.10.10 255.255.255.0", "ip default-gateway 10.0.10.1"],
+    "PC-B": ["ip address 10.0.20.10 255.255.255.0", "ip default-gateway 10.0.20.1"],
+    "SW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/1",
+      "switchport mode access",
+      "switchport access vlan 10",
+      "exit",
+      "interface Gi0/2",
+      "switchport mode trunk",
+      "switchport trunk allowed vlan 10,20",
+      "end"
+    ],
+    "SW2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/1",
+      "switchport mode access",
+      "switchport access vlan 20",
+      "exit",
+      "interface Gi0/2",
+      "switchport mode trunk",
+      "switchport trunk allowed vlan 10,20",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "cable-and-configure",
+      "title": "Cable the network and configure R1",
+      "text": "Two departments sit in different VLANs and cannot talk to each other.\nVLAN 10 (10.0.10.0/24) lives on SW1; VLAN 20 (10.0.20.0/24) lives on\nSW2. R1 will forward between them.\n\nFirst check the cabling against the topology:\n- PC-A connects to SW1 port Gi0/1.\n- SW1 port Gi0/2 connects to R1 port Gi0/0.\n- R1 port Gi0/1 connects to SW2 port Gi0/2.\n- SW2 port Gi0/1 connects to PC-B.\n\nThe PCs and switches are already configured: PC-A is 10.0.10.10/24 with\ngateway 10.0.10.1, PC-B is 10.0.20.10/24 with gateway 10.0.20.1, and both\ntrunks carry VLANs 10 and 20.\n\nNow configure R1 as the gateway of both VLANs with one dot1Q subinterface\nper VLAN:\n\nenable\nconfigure terminal\ninterface Gi0/0.10\nencapsulation dot1Q 10\nip address 10.0.10.1 255.255.255.0\nexit\ninterface Gi0/1.20\nencapsulation dot1Q 20\nip address 10.0.20.1 255.255.255.0\nend",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "interfaces[Gi0/0.10].up",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "verify-connectivity",
+      "title": "Verify PC-A reaches PC-B",
+      "text": "With both subinterfaces in place, R1 routes between the VLANs. Test\nthe whole path from PC-A to PC-B.\n\nOn PC-A's console, run:\n\nping 10.0.20.10\n\nThe ping should end with \"Success rate is 100 percent (5/5)\". If it does\nnot, re-check the two subinterfaces on R1: each needs its own\nencapsulation dot1Q VLAN and an address in the right subnet, and both\nmust be up (show interfaces).",
+      "check": { "type": "connectivity", "from": "PC-A", "to": "PC-B" }
+    },
+    {
+      "id": "encapsulation-vlan-10",
+      "title": "Bind Gi0/0.10 to VLAN 10",
+      "text": "Every dot1Q subinterface must be bound to the VLAN whose frames it\ncarries. On R1, the subinterface Gi0/0.10 answers for VLAN 10: from\nconfigure terminal, enter interface Gi0/0.10 and run\n\nencapsulation dot1Q 10\n\nThe VLAN id must match the subinterface number (10). Together with\nip address 10.0.10.1 255.255.255.0 this subinterface becomes the default\ngateway of VLAN 10.",
+      "check": {
+        "type": "config-match",
+        "device": "R1",
+        "path": "interfaces[Gi0/0.10].encapVlan",
+        "op": "eq",
+        "value": 10
+      }
+    },
+    {
+      "id": "vlan-20-subinterface",
+      "title": "Bring up the VLAN 20 subinterface",
+      "text": "VLAN 20 needs the same treatment on R1's link to SW2. From configure\nterminal, enter interface Gi0/1.20 and run\n\nencapsulation dot1Q 20\nip address 10.0.20.1 255.255.255.0\n\nKeep the subinterface up (no shutdown if it was shut). This address is\nthe default gateway of VLAN 20 — without it PC-B's traffic never leaves\nits VLAN.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "interfaces[Gi0/1.20].up",
+        "op": "eq",
+        "value": true
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "cable-and-configure",
+      "text": "R1 needs the full ladder — enable, configure terminal — before interface commands. A subinterface is created by configuring it: encapsulation dot1Q <vlan> binds it to its VLAN, then ip address <ip> <mask> addresses it."
+    },
+    {
+      "for": "verify-connectivity",
+      "text": "Ping runs on the PC console: ping 10.0.20.10. A 100 percent success rate means the packet crossed both VLANs and returned."
+    },
+    {
+      "for": "encapsulation-vlan-10",
+      "text": "In interface configuration mode for Gi0/0.10 the binding command is encapsulation dot1Q 10 — the VLAN id must equal the subinterface number."
+    },
+    {
+      "for": "vlan-20-subinterface",
+      "text": "interface Gi0/1.20, then encapsulation dot1Q 20 and ip address 10.0.20.1 255.255.255.0. A freshly configured subinterface is up by default."
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "VLAN Basics: PC-to-PC Connectivity",
+    "difficulty": 1,
+    "tags": ["vlan"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC-A", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "PC-B", "kind": "pc", "cell": [2, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "PC-B", "port": "Eth0" }
+      }
+    ]
+  },
+  "objectives": [
+    {
+      "id": "access-vlan-10",
+      "title": "Assign the access ports to VLAN 10",
+      "text": "SW1's ports toward the PCs must sit in VLAN 10 — not the switch's\ndefault VLAN 1. Access ports carry exactly one VLAN's traffic, untagged.\n\nOn SW1, walk the configuration ladder and set both ports:\n\nenable\nconfigure terminal\ninterface Gi0/1\nswitchport mode access\nswitchport access vlan 10\nexit\ninterface Gi0/2\nswitchport mode access\nswitchport access vlan 10\nend\n\nConfirm with show vlan: Gi0/1 and Gi0/2 must both list under VLAN 10.",
+      "check": {
+        "type": "config-match",
+        "device": "SW1",
+        "path": "interfaces[Gi0/1].accessVlan",
+        "op": "eq",
+        "value": 10
+      }
+    },
+    {
+      "id": "same-vlan-ping",
+      "title": "Verify PC-A reaches PC-B",
+      "text": "Now give the PCs their addresses. The topology is cabled PC-A to SW1\nport Gi0/1 and PC-B to SW1 port Gi0/2.\n\nOn PC-A's console:\n\nip address 10.0.10.10 255.255.255.0\n\nOn PC-B's console:\n\nip address 10.0.10.11 255.255.255.0\n\nBoth hosts sit in 10.0.10.0/24, so they need no default gateway to\nreach each other. Verify on PC-A:\n\nping 10.0.10.11\n\nThe ping should end with \"Success rate is 100 percent (5/5)\".",
+      "check": { "type": "connectivity", "from": "PC-A", "to": "PC-B" }
+    }
+  ],
+  "hints": [
+    {
+      "for": "access-vlan-10",
+      "text": "Start with enable and configure terminal. Then per port: switchport mode access, then switchport access vlan 10. exit leaves interface mode; end leaves configuration entirely."
+    },
+    {
+      "for": "same-vlan-ping",
+      "text": "PCs take addresses in user mode — no enable needed. Same-subnet neighbors ping each other directly: ping 10.0.10.11 from PC-A."
+    }
+  ]
+}
