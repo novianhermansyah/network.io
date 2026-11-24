@@ -84,6 +84,14 @@ const styles: Record<string, CSSProperties> = {
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
+  detail: {
+    margin: "4px 0 0",
+    fontFamily: 'Consolas, "Courier New", monospace',
+    fontSize: "11px",
+    color: "#8b95a5",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
   hint: {
     margin: "6px 0 0",
     padding: "4px 8px",
@@ -139,8 +147,9 @@ type LabMeta = LabDoc["meta"] & { description?: string };
 /**
  * The Lab tab's RUN view: the loaded lab's guide. Objectives render in
  * order as checklist rows (live green/red), instruction `text` is shown
- * verbatim with line breaks preserved, a failing row offers its hint on
- * click, and a "Lab passed" banner appears when every row is green.
+ * verbatim with line breaks preserved, a failing row shows the engine's
+ * failure `detail` in muted text and offers its hint on click, and a
+ * "Lab passed" banner appears when every row is green.
  * Verdicts re-grade on every store response (the store schedules it) and
  * on demand via Re-check; Reset lab boots the world back to its start.
  */
@@ -181,6 +190,8 @@ export function LabPanel() {
           const result = resultsById.get(o.id);
           const pass = result?.result.pass ?? false;
           const failing = result !== undefined && !pass;
+          const failDetail =
+            result !== undefined && !result.result.pass ? result.result.detail : "";
           const hints = (labDoc.hints ?? []).filter((h) => h.for === o.id);
           return (
             <li key={o.id} style={styles.row}>
@@ -205,6 +216,7 @@ export function LabPanel() {
                 )}
               </div>
               <p style={styles.text}>{o.text}</p>
+              {failDetail !== "" && <p style={styles.detail}>{failDetail}</p>}
               {failing &&
                 hintFor === o.id &&
                 hints.map((h) => (
