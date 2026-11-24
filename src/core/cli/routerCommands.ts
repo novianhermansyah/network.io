@@ -47,6 +47,9 @@ function formatRunningConfig(state: RouterState): string {
   for (const iface of state.interfaces) {
     if (iface.ip === null && iface.mask === null && iface.up) continue;
     lines.push(`interface ${iface.port}`);
+    if (iface.encapVlan !== null) {
+      lines.push(` encapsulation dot1Q ${iface.encapVlan}`);
+    }
     if (iface.ip !== null && iface.mask !== null) {
       lines.push(` ip address ${iface.ip} ${iface.mask}`);
     }

@@ -289,6 +289,23 @@ describe("Router CLI", () => {
     expect(out).toContain("ip route 10.99.0.0/24");
   });
 
+  it("show running-config renders subinterface encapsulation", () => {
+    const r = new Router("R1");
+    const cli = makeRouterCli(r);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/0.10");
+    cli.exec("encapsulation dot1Q 10");
+    cli.exec("ip address 10.0.10.1 255.255.255.0");
+    cli.exec("end");
+
+    // The learner can confirm the dot1Q binding the ROAS path relies on.
+    const out = cli.exec("show running-config");
+    expect(out).toContain("interface Gi0/0.10");
+    expect(out).toContain("encapsulation dot1Q 10");
+    expect(out).toContain("ip address 10.0.10.1 255.255.255.0");
+  });
+
   it("rejects a typo'd ip route without bricking the router", () => {
     const r = new Router("R1");
     const cli = makeRouterCli(r);
