@@ -4,22 +4,81 @@ import type { CommandDef } from "./registry";
 
 const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
 
+/** A VLAN id: decimal integer in 1..4094, else null. */
+function parseVlanId(s: string): number | null {
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 1 && n <= 4094 ? n : null;
+}
+
+/**
+ * Parse `all` (→ null = ALL) or a comma list of VLAN ids (`10,20`).
+ * undefined = invalid input (bad id or malformed list).
+ */
+function parseVlanList(s: string): number[] | null | undefined {
+  if (s.toLowerCase() === "all") return null;
+  const vlans: number[] = [];
+  for (const part of s.split(",")) {
+    const vlan = parseVlanId(part);
+    if (vlan === null) return undefined;
+    vlans.push(vlan);
+  }
+  return vlans;
+}
+
+/** Render an allowed-VLAN list: null = ALL, [] = NONE, else comma-joined. */
+function formatAllowed(allowed: number[] | null): string {
+  if (allowed === null) return "ALL";
+  if (allowed.length === 0) return "NONE";
+  return allowed.join(",");
+}
+
 function formatMacTable(sw: Switch): string {
   const state = sw.getState();
   const lines = ["VLAN    MAC address       Port"];
   for (const entry of state.macTable) {
-    lines.push(`1       ${entry.mac.padEnd(17)}${entry.port}`);
+    lines.push(`${String(entry.vlan).padEnd(8)}${entry.mac.padEnd(17)}${entry.port}`);
   }
   return lines.join("\n");
 }
 
 function formatInterfaces(sw: Switch): string {
-  const lines = ["Interface    Status    Description"];
+  const state = sw.getState();
+  const lines = ["Interface    Status    Mode      Access    Allowed    Description"];
   for (const p of sw.ports) {
     const cfg = sw.getPortConfig(p.id);
     const status = cfg.up ? "up" : "down";
+    const v = state.interfaces.find((i) => i.port === p.id)!;
     const desc = cfg.description ?? "";
-    lines.push(`${p.id.padEnd(12)}${status.padEnd(9)}${desc}`);
+    lines.push(
+      `${p.id.padEnd(12)}${status.padEnd(9)}${v.mode.padEnd(9)}` +
+        `${String(v.accessVlan).padEnd(9)}${formatAllowed(v.allowedVlans).padEnd(10)}${desc}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Interfaces grouped by access VLAN, with trunk ports listed separately. */
+function formatVlanTable(sw: Switch): string {
+  const state = sw.getState();
+  const accessByVlan = new Map<number, string[]>();
+  const trunks: string[] = [];
+  for (const i of state.interfaces) {
+    if (i.mode === "trunk") {
+      trunks.push(`${i.port.padEnd(8)}allowed ${formatAllowed(i.allowedVlans)}`);
+    } else {
+      const ports = accessByVlan.get(i.accessVlan) ?? [];
+      ports.push(i.port);
+      accessByVlan.set(i.accessVlan, ports);
+    }
+  }
+  const lines = ["VLAN    Ports"];
+  for (const vlan of [...accessByVlan.keys()].sort((a, b) => a - b)) {
+    lines.push(`${String(vlan).padEnd(8)}${accessByVlan.get(vlan)!.join(", ")}`);
+  }
+  if (trunks.length > 0) {
+    lines.push("Trunk ports:");
+    lines.push(...trunks);
   }
   return lines.join("\n");
 }
@@ -38,6 +97,12 @@ export function switchCommands(sw: Switch): CommandDef[] {
       modes: ["user", "privileged"],
       help: "Show interface status",
       run: () => formatInterfaces(sw),
+    },
+    {
+      pattern: "show vlan",
+      modes: ["user", "privileged"],
+      help: "Show VLAN port assignments",
+      run: () => formatVlanTable(sw),
     },
     {
       pattern: "interface <name>",
@@ -78,6 +143,46 @@ export function switchCommands(sw: Switch): CommandDef[] {
       run: (args, ctx) => {
         const iface = ctx.currentInterface();
         if (iface !== null) sw.setPortConfig(iface, { description: args.text });
+      },
+    },
+    {
+      pattern: "switchport mode access",
+      modes: ["config-if"],
+      help: "Set the port to access mode",
+      run: (_args, ctx) => {
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setPortMode(iface, "access");
+      },
+    },
+    {
+      pattern: "switchport mode trunk",
+      modes: ["config-if"],
+      help: "Set the port to trunk mode",
+      run: (_args, ctx) => {
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setPortMode(iface, "trunk");
+      },
+    },
+    {
+      pattern: "switchport access vlan <id>",
+      modes: ["config-if"],
+      help: "Assign the access VLAN (1-4094)",
+      run: (args, ctx) => {
+        const vlan = parseVlanId(args.id);
+        if (vlan === null) return ERR_NOMATCH;
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setAccessVlan(iface, vlan);
+      },
+    },
+    {
+      pattern: "switchport trunk allowed vlan <ids>",
+      modes: ["config-if"],
+      help: "Set allowed VLANs on the trunk (list or 'all')",
+      run: (args, ctx) => {
+        const vlans = parseVlanList(args.ids);
+        if (vlans === undefined) return ERR_NOMATCH;
+        const iface = ctx.currentInterface();
+        if (iface !== null) sw.setTrunkAllowed(iface, vlans);
       },
     },
   ];

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { makeSwitchCli } from "../../src/core/cli/switchCommands";
 import { Switch } from "../../src/core/devices/switch";
 import { SimulationEngine } from "../../src/core/engine";
 import type {
@@ -346,5 +347,141 @@ describe("VLAN forwarding matrix", () => {
     engine.drain();
     expect(x20.frames).toHaveLength(1);
     expect(x10.frames).toHaveLength(1); // still just the one from before
+  });
+});
+
+describe("VLAN CLI commands", () => {
+  const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
+
+  it("configures access and trunk via CLI and shows vlan table", () => {
+    const sw = new Switch("sw1");
+    const cli = makeSwitchCli(sw);
+    // Ladder to config-if on Gi0/1 and assign it to VLAN 10.
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/1");
+    expect(cli.exec("switchport mode access")).toBe("");
+    expect(cli.exec("switchport access vlan 10")).toBe("");
+    // Second port: a trunk carrying VLANs 10 and 20.
+    cli.exec("exit");
+    cli.exec("interface Gi0/2");
+    expect(cli.exec("switchport mode trunk")).toBe("");
+    expect(cli.exec("switchport trunk allowed vlan 10,20")).toBe("");
+    cli.exec("end");
+
+    // The configured VLAN shows in the vlan table.
+    const out = cli.exec("show vlan");
+    expect(out).toContain("10");
+
+    // The config landed on the model.
+    const st = sw.getState();
+    expect(st.interfaces.find((i) => i.port === "Gi0/1")).toMatchObject({
+      mode: "access",
+      accessVlan: 10,
+    });
+    expect(st.interfaces.find((i) => i.port === "Gi0/2")).toMatchObject({
+      mode: "trunk",
+      allowedVlans: [10, 20],
+    });
+  });
+
+  it("switchport trunk allowed vlan 10,20 parses the list; all stores ALL", () => {
+    const sw = new Switch("sw1");
+    const cli = makeSwitchCli(sw);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/1");
+    cli.exec("switchport mode trunk");
+
+    // Comma list parses to the exact number[].
+    expect(cli.exec("switchport trunk allowed vlan 10,20")).toBe("");
+    expect(sw.getState().interfaces[0].allowedVlans).toEqual([10, 20]);
+    cli.exec("end");
+    // show vlan renders lists comma-joined.
+    expect(cli.exec("show vlan")).toContain("10,20");
+
+    // `all` stores null (= ALL) and renders as ALL.
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/1");
+    expect(cli.exec("switchport trunk allowed vlan all")).toBe("");
+    expect(sw.getState().interfaces[0].allowedVlans).toBeNull();
+    cli.exec("end");
+    expect(cli.exec("show vlan")).toContain("ALL");
+  });
+
+  it("rejects bad vlan ids with the pinned error", () => {
+    const sw = new Switch("sw1");
+    const cli = makeSwitchCli(sw);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/1");
+
+    expect(cli.exec("switchport access vlan 5000")).toBe(ERR_NOMATCH);
+    expect(cli.exec("switchport access vlan 0")).toBe(ERR_NOMATCH);
+    expect(cli.exec("switchport access vlan abc")).toBe(ERR_NOMATCH);
+    expect(cli.exec("switchport trunk allowed vlan 10,5000")).toBe(ERR_NOMATCH);
+
+    // Nothing was stored: still the default access VLAN 1.
+    expect(sw.getState().interfaces[0]).toMatchObject({ accessVlan: 1 });
+  });
+
+  it("show mac-address-table renders the entry vlan per row", () => {
+    const sw = new Switch("sw1");
+    const macA = deriveMac("a", "Eth0");
+    const a = new TestHost("a", macA);
+    const b = new TestHost("b", deriveMac("b", "Eth0"));
+    const { engine } = wire(sw, [a, b]);
+
+    // Put the two hosts in different VLANs through the CLI.
+    const cli = makeSwitchCli(sw);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/1");
+    cli.exec("switchport access vlan 10");
+    cli.exec("exit");
+    cli.exec("interface Gi0/2");
+    cli.exec("switchport access vlan 20");
+    cli.exec("end");
+
+    // Learn one MAC per VLAN (broadcasts stay inside their VLAN).
+    a.send(eth(macA, BROADCAST, null));
+    b.send(eth(b.mac, BROADCAST, null));
+    engine.drain();
+
+    // Each row carries ITS entry's VLAN, not a hardcoded 1.
+    const out = cli.exec("show mac-address-table");
+    const rowA = out.split("\n").find((l) => l.includes(macA)) ?? "";
+    expect(rowA).toMatch(/^10\s/);
+    const rowB = out.split("\n").find((l) => l.includes(b.mac)) ?? "";
+    expect(rowB).toMatch(/^20\s/);
+  });
+
+  it("show interfaces shows mode and vlan columns with ALL/NONE allowed", () => {
+    const sw = new Switch("sw1");
+    const cli = makeSwitchCli(sw);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("interface Gi0/1");
+    cli.exec("switchport mode access");
+    cli.exec("switchport access vlan 10");
+    cli.exec("exit");
+    cli.exec("interface Gi0/2");
+    cli.exec("switchport mode trunk");
+    cli.exec("switchport trunk allowed vlan 10,20");
+    cli.exec("end");
+
+    const row = (out: string, port: string) =>
+      out.split("\n").find((l) => l.includes(port)) ?? "";
+    let out = cli.exec("show interfaces");
+    expect(row(out, "Gi0/1")).toContain("access");
+    expect(row(out, "Gi0/1")).toContain("10");
+    expect(row(out, "Gi0/2")).toContain("trunk");
+    expect(row(out, "Gi0/2")).toContain("10,20");
+
+    // allowedVlans: null renders ALL, [] renders NONE.
+    sw.setTrunkAllowed("Gi0/2", null);
+    expect(row(cli.exec("show interfaces"), "Gi0/2")).toContain("ALL");
+    sw.setTrunkAllowed("Gi0/2", []);
+    expect(row(cli.exec("show interfaces"), "Gi0/2")).toContain("NONE");
   });
 });
