@@ -81,8 +81,9 @@ function describeValue(value: unknown): string {
  * Parse and validate a `netlab/1` lab document.
  *
  * Validates the document's SHAPE only (types, required fields, enums, and
- * the pinned referential links: link endpoints → device ids, hint `for` →
- * objective ids). Check `path` grammar is not interpreted here.
+ * referential links: link endpoints, `check.device`, and `initialConfig`
+ * keys → device ids; hint `for` → objective ids). Check `path` grammar is
+ * not interpreted here.
  *
  * Throws `LabValidationError` listing ALL problems found — a document is
  * never partially loaded.
@@ -96,9 +97,9 @@ export function parseLab(json: unknown): LabDoc {
     errors.push(`schema: must be exactly "${SCHEMA_ID}"${describeValue(json.schema)}`);
   }
   validateMeta(json.meta, errors);
-  validateTopology(json.topology, errors);
-  validateInitialConfig(json.initialConfig, errors);
-  const objectiveIds = validateObjectives(json.objectives, errors);
+  const deviceIds = validateTopology(json.topology, errors);
+  validateInitialConfig(json.initialConfig, deviceIds, errors);
+  const objectiveIds = validateObjectives(json.objectives, deviceIds, errors);
   validateHints(json.hints, objectiveIds, errors);
   if (errors.length > 0) {
     throw new LabValidationError(errors);
@@ -208,7 +209,11 @@ function validateEndpoint(
   }
 }
 
-function validateInitialConfig(value: unknown, errors: string[]): void {
+function validateInitialConfig(
+  value: unknown,
+  deviceIds: Set<string>,
+  errors: string[],
+): void {
   if (value === undefined) return;
   if (!isRecord(value)) {
     errors.push(`initialConfig: must be an object mapping device ids to CLI line arrays${describeValue(value)}`);
@@ -216,13 +221,20 @@ function validateInitialConfig(value: unknown, errors: string[]): void {
   }
   for (const [deviceId, lines] of Object.entries(value)) {
     const p = `initialConfig[${JSON.stringify(deviceId)}]`;
+    if (!deviceIds.has(deviceId)) {
+      errors.push(`${p}: references unknown device ${JSON.stringify(deviceId)}`);
+    }
     if (!Array.isArray(lines) || lines.some((line) => typeof line !== "string")) {
       errors.push(`${p}: must be an array of strings${describeValue(lines)}`);
     }
   }
 }
 
-function validateObjectives(value: unknown, errors: string[]): Set<string> {
+function validateObjectives(
+  value: unknown,
+  deviceIds: Set<string>,
+  errors: string[],
+): Set<string> {
   const objectiveIds = new Set<string>();
   if (!Array.isArray(value)) {
     errors.push(`objectives: must be an array${describeValue(value)}`);
@@ -236,6 +248,8 @@ function validateObjectives(value: unknown, errors: string[]): Set<string> {
     }
     if (!isNonEmptyString(objective.id)) {
       errors.push(`${p}.id: must be a non-empty string${describeValue(objective.id)}`);
+    } else if (objectiveIds.has(objective.id)) {
+      errors.push(`${p}.id: duplicate objective id ${JSON.stringify(objective.id)}`);
     } else {
       objectiveIds.add(objective.id);
     }
@@ -245,12 +259,17 @@ function validateObjectives(value: unknown, errors: string[]): Set<string> {
     if (!isNonEmptyString(objective.text)) {
       errors.push(`${p}.text: is required and must be a non-empty string${describeValue(objective.text)}`);
     }
-    validateCheck(objective.check, p, errors);
+    validateCheck(objective.check, p, deviceIds, errors);
   });
   return objectiveIds;
 }
 
-function validateCheck(value: unknown, path: string, errors: string[]): void {
+function validateCheck(
+  value: unknown,
+  path: string,
+  deviceIds: Set<string>,
+  errors: string[],
+): void {
   const p = `${path}.check`;
   if (!isRecord(value)) {
     errors.push(`${p}: must be an object`);
@@ -271,6 +290,8 @@ function validateCheck(value: unknown, path: string, errors: string[]): void {
   if (value.type === "config-match" || value.type === "state") {
     if (!isNonEmptyString(value.device)) {
       errors.push(`${p}.device: must be a non-empty string${describeValue(value.device)}`);
+    } else if (!deviceIds.has(value.device)) {
+      errors.push(`${p}.device: references unknown device ${JSON.stringify(value.device)}`);
     }
     // `path` is opaque here: its grammar is owned by the check engine.
     if (!isNonEmptyString(value.path)) {

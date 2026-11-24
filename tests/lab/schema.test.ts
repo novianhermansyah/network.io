@@ -135,6 +135,46 @@ describe("parseLab", () => {
     expect(err.errors.some((e) => e.includes("hints[0].for") && e.includes("obj-99"))).toBe(true);
   });
 
+  it("rejects checks and initialConfig that reference unknown devices", () => {
+    for (const check of [
+      { type: "config-match", device: "ghost", path: "hostname", op: "eq", value: "sw1" },
+      { type: "state", device: "ghost", path: "interfaces[Gi0/1].mode", op: "eq", value: "access" },
+    ]) {
+      const raw = minimalLab();
+      raw.objectives[0].check = check;
+      raw.initialConfig = { ghost: ["hostname ghost"] };
+      const err = expectValidationError(raw);
+      expect(err.errors).toHaveLength(2);
+      expect(
+        err.errors.some((e) => e.includes("objectives[0].check.device") && e.includes("ghost")),
+      ).toBe(true);
+      expect(err.errors.some((e) => e.includes('initialConfig["ghost"]') && e.includes("ghost"))).toBe(
+        true,
+      );
+    }
+  });
+
+  it("accepts config-match and state checks that reference known devices", () => {
+    const raw = minimalLab();
+    raw.objectives[0].check = { type: "config-match", device: "sw1", path: "hostname", op: "eq", value: "sw1" };
+    raw.objectives.push({
+      id: "obj-2",
+      title: "Port up",
+      text: "Bring the port up.",
+      check: { type: "state", device: "sw1", path: "interfaces[Gi0/1].up", op: "eq", value: true },
+    });
+    const doc = parseLab(raw);
+    expect(doc.objectives).toHaveLength(2);
+  });
+
+  it("rejects duplicate objective ids", () => {
+    const raw = minimalLab();
+    raw.objectives.push({ ...raw.objectives[0] });
+    const err = expectValidationError(raw);
+    expect(err.errors).toHaveLength(1);
+    expect(err.errors.some((e) => e.includes("objectives[1].id") && e.includes("obj-1"))).toBe(true);
+  });
+
   it("rejects difficulty outside 1..5", () => {
     for (const bad of [0, 6, 3.5]) {
       const raw = minimalLab();
