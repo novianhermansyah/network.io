@@ -95,6 +95,32 @@ describe("CLI abbreviations", () => {
     expect(cli.exec("show")).toBe("showing");
     // `sho` uniquely resolves to `show` (worked example).
     expect(cli.exec("sho")).toBe("showing");
+
+    // Discriminating fixture: `showcase` is a strict-prefix candidate of the
+    // typed `show`. The exact-full-literal match must win and run `show`'s
+    // handler — while `sho` (two prefix candidates, no exact winner) must be
+    // ambiguous.
+    const vsPrefix = new CliEngine({
+      name: "Y",
+      initialMode: "user",
+      enableCommand: false,
+      commands: [
+        {
+          pattern: "show",
+          modes: ["user"],
+          help: "Show state",
+          run: () => "shown",
+        },
+        {
+          pattern: "showcase",
+          modes: ["user"],
+          help: "Show the case",
+          run: () => "cased",
+        },
+      ],
+    });
+    expect(vsPrefix.exec("show")).toBe("shown");
+    expect(vsPrefix.exec("sho")).toBe('% Ambiguous command: "sho"');
   });
 
   it("no shut abbreviates to no shutdown", () => {
