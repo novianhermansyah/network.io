@@ -81,9 +81,9 @@ function describeValue(value: unknown): string {
  * Parse and validate a `netlab/1` lab document.
  *
  * Validates the document's SHAPE only (types, required fields, enums, and
- * referential links: link endpoints, `check.device`, and `initialConfig`
- * keys → device ids; hint `for` → objective ids). Check `path` grammar is
- * not interpreted here.
+ * referential links: link endpoints, `check.device`, connectivity
+ * `check.from`/`check.to`, and `initialConfig` keys → device ids; hint
+ * `for` → objective ids). Check `path` grammar is not interpreted here.
  *
  * Throws `LabValidationError` listing ALL problems found — a document is
  * never partially loaded.
@@ -278,9 +278,13 @@ function validateCheck(
   if (value.type === "connectivity") {
     if (!isNonEmptyString(value.from)) {
       errors.push(`${p}.from: must be a non-empty string${describeValue(value.from)}`);
+    } else if (!deviceIds.has(value.from)) {
+      errors.push(`${p}.from: references unknown device ${JSON.stringify(value.from)}`);
     }
     if (!isNonEmptyString(value.to)) {
       errors.push(`${p}.to: must be a non-empty string${describeValue(value.to)}`);
+    } else if (!deviceIds.has(value.to)) {
+      errors.push(`${p}.to: references unknown device ${JSON.stringify(value.to)}`);
     }
     if (value.proto !== undefined && value.proto !== "icmp") {
       errors.push(`${p}.proto: only "icmp" is accepted${describeValue(value.proto)}`);
@@ -312,7 +316,7 @@ function validateCheck(
 function validateHints(value: unknown, objectiveIds: Set<string>, errors: string[]): void {
   if (value === undefined) return;
   if (!Array.isArray(value)) {
-    errors.push(`hints: must be an array (got ${describeValue(value)})`);
+    errors.push(`hints: must be an array${describeValue(value)}`);
     return;
   }
   value.forEach((hint, i) => {

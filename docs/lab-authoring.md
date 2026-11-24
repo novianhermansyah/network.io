@@ -240,9 +240,10 @@ value fails with `op '...' requires a value` rather than guessing.
 `parseLab` validates the *shape* of a document: schema id, field types,
 enums (`kind`, `rot`, `difficulty` 1–5, `proto` `"icmp"` only), unique
 device and objective ids, and referential integrity — link endpoints,
-`initialConfig` keys, `check.device`, and hint `for` must all name
-declared devices/objectives. Check `path` strings are opaque here; their
-grammar belongs to the check engine (above).
+`initialConfig` keys, `check.device`, connectivity `check.from` and
+`check.to`, and hint `for` must all name declared devices/objectives.
+Check `path` strings are opaque here; their grammar belongs to the check
+engine (above).
 
 Validation failure throws `LabValidationError` listing **every** problem
 in one pass — a document is never partially loaded. The import button

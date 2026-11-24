@@ -154,6 +154,37 @@ describe("parseLab", () => {
     }
   });
 
+  it("rejects connectivity from/to that reference unknown devices", () => {
+    // A typo'd endpoint must fail validation at import time — not grade
+    // red forever inside a loaded lab.
+    const badFrom = minimalLab();
+    badFrom.objectives[0].check = { type: "connectivity", from: "ghost", to: "pc-a" };
+    const fromErr = expectValidationError(badFrom);
+    expect(
+      fromErr.errors.some((e) => e.includes("objectives[0].check.from") && e.includes("ghost")),
+    ).toBe(true);
+
+    const badTo = minimalLab();
+    badTo.objectives[0].check = { type: "connectivity", from: "pc-a", to: "PC-Bb" };
+    const toErr = expectValidationError(badTo);
+    expect(
+      toErr.errors.some((e) => e.includes("objectives[0].check.to") && e.includes("PC-Bb")),
+    ).toBe(true);
+
+    // Collect-all style: both bad endpoints land in one error listing.
+    const bothBad = minimalLab();
+    bothBad.objectives[0].check = { type: "connectivity", from: "ghost", to: "ghostr" };
+    const bothErr = expectValidationError(bothBad);
+    expect(bothErr.errors).toHaveLength(2);
+  });
+
+  it("rejects a non-array hints value with a single (got ...) wrap", () => {
+    const raw = minimalLab();
+    raw.hints = 5;
+    const err = expectValidationError(raw);
+    expect(err.errors).toEqual(["hints: must be an array (got 5)"]);
+  });
+
   it("accepts config-match and state checks that reference known devices", () => {
     const raw = minimalLab();
     raw.objectives[0].check = { type: "config-match", device: "sw1", path: "hostname", op: "eq", value: "sw1" };
