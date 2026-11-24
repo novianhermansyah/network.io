@@ -422,4 +422,48 @@ describe("topologyStore lab slice", () => {
     expect(s().labLogs.filter((l) => l === entry).length).toBe(labBefore);
     expect(s().logs.filter((l) => l === entry).length).toBeGreaterThan(labBefore);
   });
+
+  it("loadLab fences addDevice ids past the lab's own device ids", async () => {
+    // A lab may carry counter-style ids (PC-1, SW-1 — e.g. exported from
+    // the AUTHOR view in an earlier session). Minting must never hand
+    // those ids out again: one "Add PC" would otherwise clobber the lab
+    // device's map entry (cell/kind reset) and send the engine a
+    // duplicate-id add-device request with no rollback.
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+    const doc: LabDoc = {
+      schema: "netlab/1",
+      meta: { title: "Counter ids" },
+      topology: {
+        devices: [
+          { id: "PC-1", kind: "pc", cell: [1, 2] },
+          { id: "SW-1", kind: "switch", cell: [3, 4] },
+        ],
+        links: [],
+      },
+      objectives: [],
+    };
+
+    s().loadLab(doc);
+    await s().refreshLab();
+
+    const pc = s().addDevice("pc");
+    expect(pc).toBe("PC-2");
+    const sw = s().addDevice("switch");
+    expect(sw).toBe("SW-2");
+    // Deterministic: the same call sequence keeps stepping.
+    expect(s().addDevice("pc")).toBe("PC-3");
+
+    // The lab's own entries are untouched.
+    expect(s().devices["PC-1"]).toEqual({ id: "PC-1", kind: "pc", cell: [1, 2] });
+    expect(s().devices["SW-1"]).toEqual({ id: "SW-1", kind: "switch", cell: [3, 4] });
+
+    // No duplicate-id add-device request ever reaches the engine.
+    const addIds = requests
+      .filter((r) => r.type === "add-device")
+      .map((r) => r.spec.id);
+    expect(addIds).toEqual(["PC-2", "SW-2", "PC-3"]);
+    expect(addIds).not.toContain("PC-1");
+    expect(addIds).not.toContain("SW-1");
+  });
 });

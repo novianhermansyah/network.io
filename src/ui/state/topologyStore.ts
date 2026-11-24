@@ -468,6 +468,15 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         const devices: Record<string, DeviceEntry> = {};
         for (const d of doc.topology.devices) {
           devices[d.id] = { id: d.id, kind: d.kind, cell: [d.cell[0], d.cell[1]] };
+          // Fence `addDevice`'s id minting: the doc may carry counter-style
+          // ids (PC-1, SW-2, ... — e.g. a lab exported from the AUTHOR
+          // view in an earlier session), so each kind's counter must start
+          // past every id the lab already uses or the next "Add PC" would
+          // clobber a lab device's entry and send the engine a duplicate id.
+          for (const kind of Object.keys(PREFIX) as DeviceKind[]) {
+            const m = new RegExp(`^${PREFIX[kind]}-(\\d+)$`).exec(d.id);
+            if (m) counters[kind] = Math.max(counters[kind], Number(m[1]));
+          }
         }
         cables.clear();
         for (const link of doc.topology.links) {
