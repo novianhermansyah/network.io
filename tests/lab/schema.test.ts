@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { LabValidationError, parseLab } from "../../src/lab/schema";
+
+/** A minimal valid netlab/1 document (meta + 2 devices + 1 link + 1 objective). */
+function minimalLab(): Record<string, any> {
+  return {
+    schema: "netlab/1",
+    meta: { title: "First lab" },
+    topology: {
+      devices: [
+        { id: "pc-a", kind: "pc", cell: [0, 0] },
+        { id: "sw1", kind: "switch", cell: [1, 0] },
+      ],
+      links: [{ a: { deviceId: "pc-a", port: "eth0" }, b: { deviceId: "sw1", port: "Gi0/1" } }],
+    },
+    objectives: [
+      {
+        id: "obj-1",
+        title: "Cable the link",
+        text: "Connect PC-A to the switch.",
+        check: { type: "connectivity", from: "pc-a", to: "sw1" },
+      },
+    ],
+  };
+}
+
+/** Run parseLab and return the LabValidationError it threw (fails the test otherwise). */
+function expectValidationError(lab: unknown): LabValidationError {
+  try {
+    parseLab(lab);
+  } catch (err) {
+    expect(err).toBeInstanceOf(LabValidationError);
+    return err as LabValidationError;
+  }
+  throw new Error("expected parseLab to throw LabValidationError, but it returned");
+}
+
+describe("parseLab", () => {
+  it("parses a minimal valid lab", () => {
+    const raw = minimalLab();
+    const doc = parseLab(raw);
+    expect(doc.schema).toBe("netlab/1");
+    expect(doc.meta.title).toBe("First lab");
+    expect(doc.topology.devices).toHaveLength(2);
+    expect(doc.topology.devices[0].id).toBe("pc-a");
+    expect(doc.topology.devices[0].kind).toBe("pc");
+    expect(doc.topology.devices[0].cell).toEqual([0, 0]);
+    expect(doc.topology.links).toHaveLength(1);
+    expect(doc.topology.links[0].a).toEqual({ deviceId: "pc-a", port: "eth0" });
+    expect(doc.objectives).toHaveLength(1);
+    expect(doc.objectives[0].check).toEqual({ type: "connectivity", from: "pc-a", to: "sw1" });
+  });
+
+  it("parses a lab with every optional field", () => {
+    const raw = minimalLab();
+    raw.meta = {
+      title: "Full lab",
+      author: "Ada",
+      difficulty: 3,
+      tags: ["vlan", "trunking"],
+    };
+    raw.topology.devices[0].rot = 90;
+    raw.topology.devices[1].rot = 270;
+    raw.initialConfig = { "pc-a": ["enable", "hostname pc-a"] };
+    raw.hints = [{ for: "obj-1", text: "Use a straight-through cable." }];
+    const doc = parseLab(raw);
+    expect(doc.meta.difficulty).toBe(3);
+    expect(doc.meta.tags).toEqual(["vlan", "trunking"]);
+    expect(doc.topology.devices[1].rot).toBe(270);
+    expect(doc.initialConfig).toEqual({ "pc-a": ["enable", "hostname pc-a"] });
+    expect(doc.hints).toEqual([{ for: "obj-1", text: "Use a straight-through cable." }]);
+  });
+
+  it("invalid_lab_rejected_cleanly", () => {
+    // Bad schema id + unknown check type + missing objective text + proto 'tcp'
+    // must all land in ONE LabValidationError; nothing is loaded partially.
+    const raw = minimalLab();
+    raw.schema = "netlab/2";
+    raw.objectives = [
+      {
+        id: "obj-1",
+        title: "Broken check",
+        check: { type: "frobnicate", device: "sw1", path: "hostname" },
+      },
+      {
+        id: "obj-2",
+        title: "Bad proto",
+        text: "Ping across.",
+        check: { type: "connectivity", from: "pc-a", to: "sw1", proto: "tcp" },
+      },
+    ];
+    const err = expectValidationError(raw);
+    expect(err.errors).toHaveLength(4);
+    expect(err.errors.some((e) => e.includes("schema"))).toBe(true);
+    expect(err.errors.some((e) => e.includes("objectives[0].check.type"))).toBe(true);
+    expect(err.errors.some((e) => e.includes("objectives[0].text"))).toBe(true);
+    expect(err.errors.some((e) => e.includes("objectives[1].check.proto"))).toBe(true);
+    expect(err.message).toContain("schema");
+  });
+
+  it("objective text is required and preserved verbatim", () => {
+    // Missing text is a validation error...
+    const missing = minimalLab();
+    delete missing.objectives[0].text;
+    const err = expectValidationError(missing);
+    expect(err.errors.some((e) => e.includes("objectives[0].text"))).toBe(true);
+
+    // ...and when present it is preserved exactly, whitespace and all.
+    const verbatim = "  Line one\n\n\tLine two indented\nTrailing newline preserved.\n";
+    const ok = minimalLab();
+    ok.objectives[0].text = verbatim;
+    expect(parseLab(ok).objectives[0].text).toBe(verbatim);
+  });
+
+  it("rejects duplicate device ids", () => {
+    const raw = minimalLab();
+    raw.topology.devices[1].id = "pc-a";
+    const err = expectValidationError(raw);
+    expect(err.errors.some((e) => e.includes("topology.devices[1].id") && e.includes("pc-a"))).toBe(true);
+  });
+
+  it("rejects a link that references an unknown device", () => {
+    const raw = minimalLab();
+    raw.topology.links[0].b.deviceId = "ghost";
+    const err = expectValidationError(raw);
+    expect(
+      err.errors.some((e) => e.includes("topology.links[0].b.deviceId") && e.includes("ghost")),
+    ).toBe(true);
+  });
+
+  it("rejects a hint that references an unknown objective id", () => {
+    const raw = minimalLab();
+    raw.hints = [{ for: "obj-99", text: "Keep trying." }];
+    const err = expectValidationError(raw);
+    expect(err.errors.some((e) => e.includes("hints[0].for") && e.includes("obj-99"))).toBe(true);
+  });
+
+  it("rejects difficulty outside 1..5", () => {
+    for (const bad of [0, 6, 3.5]) {
+      const raw = minimalLab();
+      raw.meta.difficulty = bad;
+      const err = expectValidationError(raw);
+      expect(err.errors.some((e) => e.includes("meta.difficulty"))).toBe(true);
+    }
+  });
+
+  it("rejects non-integer cell coordinates", () => {
+    const raw = minimalLab();
+    raw.topology.devices[0].cell = [0, 1.5];
+    const err = expectValidationError(raw);
+    expect(err.errors.some((e) => e.includes("topology.devices[0].cell"))).toBe(true);
+  });
+
+  it("collects problems from every section into one error", () => {
+    const raw = minimalLab();
+    raw.schema = "netlab/x";
+    raw.meta.difficulty = 9;
+    raw.topology.devices[1].id = "pc-a";
+    raw.topology.links[0].b.deviceId = "ghost";
+    raw.hints = [{ for: "nope", text: "hint" }];
+    raw.objectives[0].text = "";
+    const err = expectValidationError(raw);
+    expect(err.errors.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("rejects a document that is not a JSON object", () => {
+    for (const bad of [null, "netlab/1", 42, []]) {
+      const err = expectValidationError(bad);
+      expect(err.errors).toHaveLength(1);
+      expect(err.errors[0]).toContain("lab");
+    }
+  });
+});
