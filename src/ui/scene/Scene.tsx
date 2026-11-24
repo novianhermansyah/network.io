@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentRef } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -8,16 +9,23 @@ import type { DeviceKind, EndpointRef } from "../../core/types";
 import { defaultStore, type DeviceEntry } from "../state/topologyStore";
 import { CableMesh } from "./CableMesh";
 import { deleteAction } from "./deleteAction";
-import { DeviceMesh, portWorldPosition } from "./DeviceMesh";
+import { CHASSIS, DeviceMesh, portWorldPosition } from "./DeviceMesh";
 import { FloorGrid } from "./FloorGrid";
-import type { PortInfo } from "./PortMarker";
+import type { PortInfo, PortTint } from "./PortMarker";
+import {
+  isConnectable,
+  pickNearestPort,
+  SNAP_RADIUS,
+  type PortCandidate,
+} from "./portPicking";
 
 /**
- * Screen-pixel movement beyond which a floor press is a drag (e.g. a
- * camera orbit), not a click. R3F reports the press-to-release distance
- * as the floor click event's `delta`.
+ * Screen-pixel movement beyond which a press is a drag (camera orbit,
+ * device move, cable drag), not a click. Used both for the floor click
+ * (R3F reports the press-to-release distance as the floor click event's
+ * `delta`) and for the window-level release resolution below.
  */
-const FLOOR_CLICK_MAX_DELTA_PX = 4;
+const CLICK_MAX_DELTA_PX = 4;
 
 /** Fallback ports per kind so the scene renders before the first snapshot. */
 const DEFAULT_PORTS: Record<DeviceKind, string[]> = {
@@ -38,7 +46,7 @@ const DEFAULT_PORTS: Record<DeviceKind, string[]> = {
 /**
  * Ports for one device: the snapshot's view when it is available (with
  * live up/peer state), otherwise the per-kind defaults (all down, no
- * peer) so port hitboxes exist before the first response lands.
+ * peer) so port plates exist before the first response lands.
  */
 function devicePorts(
   entry: DeviceEntry,
@@ -62,25 +70,32 @@ type DragState =
   | { kind: "device"; id: string }
   | { kind: "port"; from: EndpointRef };
 
+/** Hovered port tooltip state (DOM overlay position included). */
+interface HoverState {
+  ref: EndpointRef;
+  info: PortInfo;
+  x: number;
+  y: number;
+}
+
 /**
  * The 3D topology workspace: floor grid, device chassis boxes with port
- * hitboxes, and cables between connected ports. Cabling is click-to-attach
+ * plates, and cables between connected ports. Cabling is click-to-attach
  * (click one port, click another — see `handlePortClick`), with the
- * original drag-to-connect kept as the secondary gesture. Every gesture
- * maps to a topology-store action — this layer holds no topology state of
- * its own beyond the transient drag and the selected cable (cables have no
- * id in the store, so their selection lives here). The port tooltip is a
- * plain DOM overlay NEXT TO the canvas, not inside it: DOM over the canvas
- * would become the event target and poison R3F's `offsetX`-based
- * raycasting.
+ * original drag-to-connect kept as the secondary gesture. Both paths
+ * resolve releases through `pickNearestPort` snap in world space, so a
+ * sloppy release still lands on the intended port. During a cable
+ * gesture every valid completion target highlights green and invalid
+ * targets dim. Every gesture maps to a topology-store action — this
+ * layer holds no topology state of its own beyond the transient drag and
+ * the selected cable (cables have no id in the store, so their selection
+ * lives here). The port tooltip is a plain DOM overlay NEXT TO the
+ * canvas, not inside it: DOM over the canvas would become the event
+ * target and poison R3F's `offsetX`-based raycasting.
  */
 export function Scene() {
   const [selectedCable, setSelectedCable] = useState<EndpointRef | null>(null);
-  const [hover, setHover] = useState<{
-    info: PortInfo;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [hover, setHover] = useState<HoverState | null>(null);
 
   return (
     <>
@@ -98,6 +113,7 @@ export function Scene() {
         <SceneContents
           selectedCable={selectedCable}
           setSelectedCable={setSelectedCable}
+          hoverRef={hover?.ref ?? null}
           onPortHover={setHover}
         />
       </Canvas>
@@ -134,11 +150,13 @@ export function Scene() {
 function SceneContents({
   selectedCable,
   setSelectedCable,
+  hoverRef,
   onPortHover,
 }: {
   selectedCable: EndpointRef | null;
   setSelectedCable: (ref: EndpointRef | null) => void;
-  onPortHover: (state: { info: PortInfo; x: number; y: number } | null) => void;
+  hoverRef: EndpointRef | null;
+  onPortHover: (state: HoverState | null) => void;
 }) {
   const devices = useStore(defaultStore, (s) => s.devices);
   const snapshot = useStore(defaultStore, (s) => s.snapshot);
@@ -161,7 +179,30 @@ function SceneContents({
     () => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
     [],
   );
+  /**
+   * The plane every port sits on (ports are all at chassis mid-height).
+   * Snapping projects the pointer ray onto THIS plane, so the snap
+   * distance is the true horizontal miss distance to a port — unlike a
+   * floor projection, which is skewed by the camera angle.
+   */
+  const portPlane = useMemo(
+    () => new THREE.Plane(new THREE.Vector3(0, 1, 0), -CHASSIS.h / 2),
+    [],
+  );
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
+
+  /**
+   * OrbitControls instance, disabled imperatively and SYNCHRONOUSLY the
+   * moment a device/port drag starts. The declarative `enabled={!drag}`
+   * prop only lands on the next React render — OrbitControls' own
+   * pointermove handlers run before that and would rotate the camera on
+   * drag gestures (the "cabling is hard" quirk). Setting `enabled=false`
+   * inside the pointerdown handler closes the window completely:
+   * three-stdlib's `onPointerMove` bails immediately when disabled.
+   */
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
+  /** Press position of the current gesture (px) for click-vs-drag calls. */
+  const pressAt = useRef<[number, number] | null>(null);
 
   /** Raycast one client-space point onto the floor plane → (x, z) cell. */
   const pointOnFloor = useCallback(
@@ -180,6 +221,52 @@ function SceneContents({
     [camera, gl, floorPlane, raycaster],
   );
 
+  /** Every pickable port with its world-space position. */
+  function portCandidates(): PortCandidate[] {
+    const out: PortCandidate[] = [];
+    for (const entry of Object.values(devices)) {
+      const ports = devicePorts(entry, snapshot);
+      ports.forEach((p, i) => {
+        out.push({
+          ref: { deviceId: entry.id, port: p.id },
+          pos: portWorldPosition(entry.cell, i, ports.length),
+        });
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Snap resolution: the port nearest to the pointer's world position on
+   * the port plane, within `SNAP_RADIUS`, else null. Every port gesture
+   * (press, hover, release, click) resolves through this one rule. Only
+   * pointers over the canvas qualify — a window-level release over the
+   * toolbar or panels must never resolve to a port whose projected
+   * position happens to fall near its ray.
+   */
+  const snapPortAt = useCallback(
+    (clientX: number, clientY: number): EndpointRef | null => {
+      const rect = gl.domElement.getBoundingClientRect();
+      if (
+        clientX < rect.left ||
+        clientX > rect.right ||
+        clientY < rect.top ||
+        clientY > rect.bottom
+      ) {
+        return null;
+      }
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hit = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(portPlane, hit)) return null;
+      return pickNearestPort([hit.x, hit.y, hit.z], portCandidates(), SNAP_RADIUS);
+    },
+    [camera, gl, portPlane, raycaster, devices, snapshot],
+  );
+
   /** World position of one endpoint, or null if its device/port is gone. */
   function endpointPosition(ref: EndpointRef): [number, number, number] | null {
     const entry = devices[ref.deviceId];
@@ -188,6 +275,50 @@ function SceneContents({
     const index = ports.findIndex((p) => p.id === ref.port);
     if (index < 0) return null;
     return portWorldPosition(entry.cell, index, ports.length);
+  }
+
+  /** Snapshot view of one port, or null if its device/port is gone. */
+  function portInfoOf(ref: EndpointRef): PortInfo | null {
+    const entry = devices[ref.deviceId];
+    if (!entry) return null;
+    return devicePorts(entry, snapshot).find((p) => p.id === ref.port) ?? null;
+  }
+
+  /**
+   * Endpoints that already carry a cable (a port with a peer is busy) —
+   * the same guard data `connect` enforces, derived from the snapshot.
+   */
+  const busyPorts = useMemo(() => {
+    const out = new Set<string>();
+    if (snapshot) {
+      for (const d of snapshot.devices) {
+        for (const p of d.ports) {
+          if (p.peer) out.add(`${d.id}/${p.id}`);
+        }
+      }
+    }
+    return out;
+  }, [snapshot]);
+
+  /**
+   * Hover/pending-cable feedback per port: during a cable gesture every
+   * connectable target highlights green and non-connectable targets dim
+   * (hovering a dim target does not light it up — the dimming is the
+   * signal); the source port keeps its plain look. When idle, the
+   * hovered port highlights green.
+   */
+  function tintOf(ref: EndpointRef): PortTint {
+    const hovered =
+      hoverRef !== null &&
+      hoverRef.deviceId === ref.deviceId &&
+      hoverRef.port === ref.port;
+    const source =
+      pendingPort ?? (drag?.kind === "port" ? drag.from : null);
+    if (!source) return hovered ? "green" : "default";
+    if (source.deviceId === ref.deviceId && source.port === ref.port) {
+      return "default";
+    }
+    return isConnectable(source, ref, busyPorts) ? "green" : "dim";
   }
 
   /**
@@ -233,20 +364,32 @@ function SceneContents({
    * a pending cable.
    */
   function handleFloorClick(delta: number): void {
-    if (delta > FLOOR_CLICK_MAX_DELTA_PX) return;
+    if (delta > CLICK_MAX_DELTA_PX) return;
     clearSelection();
     cancelCable();
   }
 
+  /**
+   * Start a device move drag. OrbitControls is disabled synchronously —
+   * see `controlsRef` — so an aggressive diagonal drag NEVER rotates the
+   * camera.
+   */
   function handleDeviceDown(id: string): void {
+    if (controlsRef.current) controlsRef.current.enabled = false;
     select(id);
     setSelectedCable(null);
     setDrag({ kind: "device", id });
   }
 
-  function handlePortDown(ref: EndpointRef): void {
-    setDrag({ kind: "port", from: ref });
-    setCursor(endpointPosition(ref));
+  /**
+   * Start a cable drag from `ref`. The raw hit is resolved through the
+   * snap helper first, so the press always picks the intended port.
+   */
+  function handlePortDown(ref: EndpointRef, x: number, y: number): void {
+    if (controlsRef.current) controlsRef.current.enabled = false;
+    const from = snapPortAt(x, y) ?? ref;
+    setDrag({ kind: "port", from });
+    setCursor(endpointPosition(from));
   }
 
   /**
@@ -254,42 +397,53 @@ function SceneContents({
    * click starts the cable, the second finishes it — or, on the same port
    * again, abandons it.
    */
-  function handlePortClick(ref: EndpointRef): void {
-    if (!pendingPort) {
-      beginCable(ref);
-    } else if (
-      pendingPort.deviceId === ref.deviceId &&
-      pendingPort.port === ref.port
-    ) {
-      cancelCable();
-    } else {
-      completeCable(ref);
-    }
-  }
-
-  function handlePortUp(ref: EndpointRef): void {
-    if (drag?.kind === "port") {
-      const same =
-        drag.from.deviceId === ref.deviceId && drag.from.port === ref.port;
-      // A press released on its own port is a click, not a drag.
-      if (same) handlePortClick(ref);
-      else connect(drag.from, ref);
-    }
-    setDrag(null);
-    setCursor(null);
-  }
+  const handlePortClick = useCallback(
+    (ref: EndpointRef): void => {
+      if (!pendingPort) {
+        beginCable(ref);
+      } else if (
+        pendingPort.deviceId === ref.deviceId &&
+        pendingPort.port === ref.port
+      ) {
+        cancelCable();
+      } else {
+        completeCable(ref);
+      }
+    },
+    [pendingPort, beginCable, cancelCable, completeCable],
+  );
 
   function handlePortHover(
-    info: PortInfo | null,
+    ref: EndpointRef | null,
     x: number,
     y: number,
   ): void {
-    onPortHover(info ? { info, x, y } : null);
+    // Resolve through the same snap rule as presses and releases, so the
+    // tooltip and the green highlight always name the port a gesture
+    // would actually pick.
+    const resolved = ref ? (snapPortAt(x, y) ?? ref) : null;
+    const info = resolved ? portInfoOf(resolved) : null;
+    onPortHover(resolved && info ? { ref: resolved, info, x, y } : null);
   }
 
-  /** Track device drags (snapped cells) and cable previews (drag or pending
-   * click-to-attach) — the cursor is the preview line's moving endpoint. */
+  /**
+   * Track device drags (snapped cells) and cable previews (drag or
+   * pending click-to-attach) — the cursor is the preview line's moving
+   * endpoint — and resolve every release through the snap helper:
+   * - a port press released as a near-stationary click acts on the
+   *   pressed port (begin/cancel/complete), never on a neighbour a
+   *   couple of pixels away;
+   * - a port drag released anywhere near a port connects to it
+   *   (`pickNearestPort` in world space — the sloppy-release fix);
+   * - a clean release while a click-to-attach is pending completes (or
+   *   cancels) at the snapped port even when the click hit the chassis
+   *   or the floor instead of the port's pick volume;
+   * - a moved press released elsewhere (camera orbit) resolves nothing.
+   */
   useEffect(() => {
+    function onDown(e: PointerEvent) {
+      pressAt.current = [e.clientX, e.clientY];
+    }
     function onMove(e: PointerEvent) {
       if (!drag && !pendingPort) return;
       const cell = pointOnFloor(e.clientX, e.clientY);
@@ -300,17 +454,62 @@ function SceneContents({
         setCursor([cell[0], 0, cell[1]]);
       }
     }
-    function onUp() {
+    function onUp(e: PointerEvent) {
+      const p = pressAt.current;
+      const moved = p ? Math.hypot(e.clientX - p[0], e.clientY - p[1]) : 0;
+      const isClick = moved <= CLICK_MAX_DELTA_PX;
+      if (drag?.kind === "port") {
+        if (isClick) {
+          handlePortClick(drag.from);
+        } else {
+          const snapped = snapPortAt(e.clientX, e.clientY);
+          if (snapped) {
+            const same =
+              snapped.deviceId === drag.from.deviceId &&
+              snapped.port === drag.from.port;
+            // Released on its own port: a click, not a drag.
+            if (same) handlePortClick(drag.from);
+            else connect(drag.from, snapped);
+          }
+        }
+      } else if (pendingPort && isClick) {
+        // Sloppy click-to-attach completion: a near-stationary release
+        // within SNAP_RADIUS of a port completes (or cancels) there —
+        // even when the click hit the chassis or the floor instead of
+        // the port's pick volume.
+        const snapped = snapPortAt(e.clientX, e.clientY);
+        if (snapped) handlePortClick(snapped);
+      }
       setDrag(null);
       setCursor(null);
+      if (controlsRef.current) controlsRef.current.enabled = true;
     }
+    /** Aborted gesture (touch cancel, lost pointer): drop it cleanly so
+     * OrbitControls can never stay disabled. */
+    function onCancel() {
+      setDrag(null);
+      setCursor(null);
+      if (controlsRef.current) controlsRef.current.enabled = true;
+    }
+    window.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
     return () => {
+      window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
     };
-  }, [drag, pendingPort, moveDevice, pointOnFloor]);
+  }, [
+    drag,
+    pendingPort,
+    moveDevice,
+    pointOnFloor,
+    snapPortAt,
+    handlePortClick,
+    connect,
+  ]);
 
   /** Escape abandons a pending click-to-attach; Delete removes the selected
    * cable or, failing that, the selected device (never while the user is
@@ -346,9 +545,9 @@ function SceneContents({
           entry={entry}
           ports={devicePorts(entry, snapshot)}
           selected={selectedId === entry.id}
+          portTint={tintOf}
           onDeviceDown={handleDeviceDown}
           onPortDown={handlePortDown}
-          onPortUp={handlePortUp}
           onPortHover={handlePortHover}
         />
       ))}
@@ -372,12 +571,16 @@ function SceneContents({
       {drag?.kind === "port" && cursor && previewStart && (
         <CableMesh preview start={previewStart} end={cursor} />
       )}
-      {/* Pending click-to-attach: plain preview line to the cursor (Task 2
-          polishes the visuals). */}
+      {/* Pending click-to-attach: preview line to the cursor, with the
+          green/dim port tinting above as the target feedback. */}
       {!drag && pendingPort && cursor && pendingStart && (
         <CableMesh preview start={pendingStart} end={cursor} />
       )}
-      <OrbitControls enabled={!drag} maxPolarAngle={Math.PI / 2 - 0.02} />
+      <OrbitControls
+        ref={controlsRef}
+        enabled={!drag}
+        maxPolarAngle={Math.PI / 2 - 0.02}
+      />
     </>
   );
 }

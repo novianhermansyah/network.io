@@ -2,18 +2,42 @@ import { Billboard, Text } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { EndpointRef } from "../../core/types";
 import type { DeviceEntry } from "../state/topologyStore";
-import { PortMarker, type PortInfo } from "./PortMarker";
+import { PortMarker, type PortInfo, type PortTint } from "./PortMarker";
 
 /** Chassis box size in world units (one world unit = one grid cell). */
 export const CHASSIS = { w: 0.8, h: 0.35, d: 0.6 } as const;
 
 /**
- * Port hitbox size: generous for a lone port (PCs), narrow for rows of
- * ports (switch/router) so adjacent hitboxes never overlap — port rows
- * sit 0.08 world units apart.
+ * Port plate size: generous for a lone port (PCs), narrow for rows of
+ * ports (switch/router) so adjacent plates never overlap — port rows sit
+ * 0.08 world units apart. This is the VISIBLE size only; the raycast
+ * target is the larger `portPickVolumeSize`.
  */
 export function portHitboxSize(count: number): [number, number, number] {
   return count <= 1 ? [0.3, 0.28, 0.12] : [0.06, 0.16, 0.03];
+}
+
+/**
+ * Invisible raycast-target size around one port: at least 0.25 world
+ * units in every dimension — a much bigger hit area than the visible
+ * plate — but never wider than the row pitch, so pick volumes of
+ * adjacent ports in a row never overlap (an overlap would make hover
+ * and press raycasts ambiguous).
+ */
+export function portPickVolumeSize(count: number): [number, number, number] {
+  const [w, h, d] = portHitboxSize(count);
+  const size: [number, number, number] = [
+    Math.max(w, 0.25),
+    Math.max(h, 0.25),
+    Math.max(d, 0.25),
+  ];
+  if (count > 1) {
+    const margin = 0.12;
+    const span = CHASSIS.w - 2 * margin;
+    const pitch = span / (count - 1);
+    size[0] = Math.min(size[0], pitch);
+  }
+  return size;
 }
 
 /**
@@ -44,24 +68,26 @@ interface DeviceMeshProps {
   entry: DeviceEntry;
   ports: PortInfo[];
   selected: boolean;
+  /** Hover/pending-cable feedback state per port. */
+  portTint: (ref: EndpointRef) => PortTint;
   onDeviceDown: (id: string) => void;
-  onPortDown: (ref: EndpointRef) => void;
-  onPortUp: (ref: EndpointRef) => void;
-  onPortHover: (port: PortInfo | null, x: number, y: number) => void;
+  onPortDown: (ref: EndpointRef, x: number, y: number) => void;
+  onPortHover: (ref: EndpointRef | null, x: number, y: number) => void;
 }
 
 /**
  * One device in the scene: a plain gray chassis at its grid cell with
- * `PortMarker` hitboxes along the front edge and an id label on top.
- * Pressing the chassis selects the device and starts a move drag.
+ * `PortMarker` plates and pick volumes along the front edge and an id
+ * label on top. Pressing the chassis selects the device and starts a
+ * move drag.
  */
 export function DeviceMesh({
   entry,
   ports,
   selected,
+  portTint,
   onDeviceDown,
   onPortDown,
-  onPortUp,
   onPortHover,
 }: DeviceMeshProps) {
   return (
@@ -84,8 +110,9 @@ export function DeviceMesh({
           port={p}
           position={portLocalPosition(i, ports.length)}
           size={portHitboxSize(ports.length)}
+          pickSize={portPickVolumeSize(ports.length)}
+          tint={portTint({ deviceId: entry.id, port: p.id })}
           onPortDown={onPortDown}
-          onPortUp={onPortUp}
           onPortHover={onPortHover}
         />
       ))}
