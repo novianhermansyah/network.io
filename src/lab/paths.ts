@@ -18,12 +18,6 @@
  * This module is pure TypeScript and DOM-free, like `src/core/**`.
  */
 
-/** The outcome of resolving one field path against a state object. */
-export interface PathResult {
-  found: boolean;
-  value: unknown;
-}
-
 /** One resolved step: a named field, optionally an array entry by port. */
 interface PathSegment {
   name: string;
@@ -35,7 +29,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const NOT_FOUND: PathResult = { found: false, value: undefined };
+const NOT_FOUND: { found: boolean; value: unknown } = {
+  found: false,
+  value: undefined,
+};
 
 /**
  * Split a path into segments, or null when the syntax is malformed.
@@ -78,7 +75,10 @@ function parsePath(path: string): PathSegment[] | null {
  * entry, wrong container kind, malformed syntax) yields
  * `{ found: false, value: undefined }`.
  */
-export function evalPath(state: unknown, path: string): PathResult {
+export function evalPath(
+  state: unknown,
+  path: string,
+): { found: boolean; value: unknown } {
   const segments = parsePath(path);
   if (segments === null) return NOT_FOUND;
   let current: unknown = state;
