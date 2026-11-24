@@ -8,7 +8,7 @@ Network.io models a CCNA-style subset of IOS behavior. This page documents every
 
 3. **No ROMMON/IOS boot process.** Devices are instantly powered on and configurable when created; there is no boot sequence, POST, or image load.
 
-4. **`show` output formats are not IOS-identical.** `show ip route`, `show interfaces`, `show running-config`, `show arp`, `show ip`, and `show mac-address-table` use simulator formats that carry the same information as their IOS counterparts but not the same layout or wording.
+4. **`show` output formats are not IOS-identical.** `show ip route`, `show interfaces`, `show running-config`, `show arp`, `show ip`, `show mac-address-table`, and `show vlan` use simulator formats that carry the same information as their IOS counterparts but not the same layout or wording. `show vlan` in particular is a compact VLAN → ports grouping (with trunks listed separately), not IOS's VLAN table with names, status, and per-port columns.
 
 5. **The PC prompt is device-id based.** A PC's CLI prompt is its device id (e.g. `PC1>`), a simulator convenience — a real PC runs no IOS at all. Router and switch prompts follow their hostname like IOS.
 
@@ -23,3 +23,11 @@ Network.io models a CCNA-style subset of IOS behavior. This page documents every
 10. **Malformed `ip address`/`ip route` values are now rejected up front, but `ip route` syntax and `ip address` mask strictness still differ from IOS.** Bad octets, malformed prefixes, and unknown next hops/ports return `% Invalid input detected at '^' marker.` like real IOS (nothing is stored). Still divergent: `ip route` takes one `a.b.c.d/len` prefix instead of IOS's separate `network mask`; a next hop is stored regardless of reachability (real IOS rejects an unreachable next hop); and `ip address` masks are checked for octet range but not contiguity, so a degenerate `0.0.0.0` mask is accepted and yields a `0.0.0.0/0` connected route.
 
 11. **`exit` at user EXEC is a silent no-op.** Real IOS logs the session out on `exit` from user EXEC; the simulator keeps the session open and leaves the prompt unchanged.
+
+12. **Physical shutdown does not gate subinterface traffic.** `shutdown Gi0/0` only brings the physical interface down; `Gi0/0.10` keeps sending and receiving tagged traffic, because each subinterface is its own interface with its own admin state. Real IOS brings every subinterface down with its physical port.
+
+13. **Subinterfaces carry their own derived MAC address.** Every interface (subinterfaces included) derives a deterministic MAC from its full name, so `Gi0/0.10` and `Gi0/0` have different MACs. Real IOS subinterfaces normally share the physical port's MAC.
+
+14. **`show running-config` renders subinterfaces as their own blocks, but coverage stays partial.** A subinterface with an address shows `interface Gi0/0.10`, its `encapsulation dot1Q <vlan>`, and its `ip address`; still divergent: an up subinterface with no IP address is omitted from the output entirely (even right after `encapsulation dot1Q` — real IOS lists every created subinterface), the `encapsulation dot1Q <vlan> native` form is not modeled, and the encapsulation line reflects the derived binding (see below) rather than a literal command history.
+
+15. **Subinterfaces bind to their VLAN without an `encapsulation` command.** `interface Gi0/0.10` is bound to VLAN 10 as soon as the subinterface exists — the dot1Q binding derives from the name, so `ip address` alone makes it carry VLAN 10 traffic, and `encapsulation dot1Q 10` merely confirms a binding (a mismatched id is rejected). Real IOS requires `encapsulation dot1Q 10` before the subinterface carries tagged frames.

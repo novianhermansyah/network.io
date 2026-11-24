@@ -120,7 +120,7 @@ Every objective pins exactly one check. There are three kinds:
 ```
 
 Runs a real `ping` from the `from` device's CLI to the `to` device's
-current IP address and passes when the output ends with
+current IP address and passes when the output contains
 `Success rate is 100 percent`. `proto` is optional and only `"icmp"` is
 accepted. v1 pins: the `to` device must be a PC; `from` must be a PC or
 router.
@@ -205,8 +205,8 @@ router port the same way, and `interfaces[Gi0/1].mask` / `up` on the
 router follow the same grammar. Arrays (`arp`, `macTable`, `routes`,
 `allowedVlans`) are terminal values: check them with `contains`, `eq`,
 or `exists` as a whole. One caveat: whole-row `contains` on `macTable`
-also compares the volatile `expiresAt` timestamp, so capture (or
-`exists`) is the practical path for MAC-table objectives.
+also compares the volatile `expiresAt` timestamp, so the only stable
+MAC-table objective in `netlab/1` is `exists`.
 
 ## The five ops
 
