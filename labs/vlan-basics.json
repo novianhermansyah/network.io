@@ -24,13 +24,25 @@
   },
   "objectives": [
     {
-      "id": "access-vlan-10",
-      "title": "Assign the access ports to VLAN 10",
-      "text": "SW1's ports toward the PCs must sit in VLAN 10 — not the switch's\ndefault VLAN 1. Access ports carry exactly one VLAN's traffic, untagged.\n\nOn SW1, walk the configuration ladder and set both ports:\n\nenable\nconfigure terminal\ninterface Gi0/1\nswitchport mode access\nswitchport access vlan 10\nexit\ninterface Gi0/2\nswitchport mode access\nswitchport access vlan 10\nend\n\nConfirm with show vlan: Gi0/1 and Gi0/2 must both list under VLAN 10.",
+      "id": "access-vlan-gi0-1",
+      "title": "Assign SW1 Gi0/1 to VLAN 10",
+      "text": "SW1's port toward PC-A must sit in VLAN 10 — not the switch's\ndefault VLAN 1. Access ports carry exactly one VLAN's traffic, untagged.\n\nOn SW1, walk the configuration ladder for Gi0/1:\n\nenable\nconfigure terminal\ninterface Gi0/1\nswitchport mode access\nswitchport access vlan 10\nend\n\nConfirm with show vlan: Gi0/1 must list under VLAN 10.",
       "check": {
         "type": "config-match",
         "device": "SW1",
         "path": "interfaces[Gi0/1].accessVlan",
+        "op": "eq",
+        "value": 10
+      }
+    },
+    {
+      "id": "access-vlan-gi0-2",
+      "title": "Assign SW1 Gi0/2 to VLAN 10",
+      "text": "SW1's port toward PC-B (Gi0/2) needs the same treatment — both\naccess ports must sit in VLAN 10 for the PCs to share one broadcast\ndomain.\n\nOn SW1:\n\nenable\nconfigure terminal\ninterface Gi0/2\nswitchport mode access\nswitchport access vlan 10\nend\n\nConfirm with show vlan: Gi0/2 must list under VLAN 10.",
+      "check": {
+        "type": "config-match",
+        "device": "SW1",
+        "path": "interfaces[Gi0/2].accessVlan",
         "op": "eq",
         "value": 10
       }
@@ -44,8 +56,12 @@
   ],
   "hints": [
     {
-      "for": "access-vlan-10",
-      "text": "Start with enable and configure terminal. Then per port: switchport mode access, then switchport access vlan 10. exit leaves interface mode; end leaves configuration entirely."
+      "for": "access-vlan-gi0-1",
+      "text": "Start with enable and configure terminal. Then for Gi0/1: switchport mode access, then switchport access vlan 10. exit leaves interface mode; end leaves configuration entirely."
+    },
+    {
+      "for": "access-vlan-gi0-2",
+      "text": "Same ladder as Gi0/1, pointed at interface Gi0/2: switchport mode access, then switchport access vlan 10."
     },
     {
       "for": "same-vlan-ping",

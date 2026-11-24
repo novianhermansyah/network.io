@@ -94,8 +94,9 @@ describe("sample labs", () => {
       },
     ]);
 
-    // vlan-basics: 2 PCs + switch, an access-VLAN pin + same-VLAN ping
-    // (work order: configure the VLAN first, then verify the ping).
+    // vlan-basics: 2 PCs + switch, one access-VLAN pin per port + a
+    // same-VLAN ping (work order: configure the VLANs first, then verify
+    // the ping).
     const vlanBasics = byTitle("VLAN Basics: PC-to-PC Connectivity");
     expect(vlanBasics.meta.difficulty).toBe(1);
     expect(vlanBasics.objectives.map((o) => o.check)).toEqual([
@@ -103,6 +104,13 @@ describe("sample labs", () => {
         type: "config-match",
         device: "SW1",
         path: "interfaces[Gi0/1].accessVlan",
+        op: "eq",
+        value: 10,
+      },
+      {
+        type: "config-match",
+        device: "SW1",
+        path: "interfaces[Gi0/2].accessVlan",
         op: "eq",
         value: 10,
       },
@@ -183,7 +191,8 @@ describe("sample labs", () => {
         ["PC-B", "ip address 10.0.10.11 255.255.255.0"],
       ]).map((r) => [r.id, r.result.pass]),
     ).toEqual([
-      ["access-vlan-10", true],
+      ["access-vlan-gi0-1", true],
+      ["access-vlan-gi0-2", true],
       ["same-vlan-ping", true],
     ]);
 
