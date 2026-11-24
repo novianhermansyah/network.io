@@ -22,6 +22,11 @@ export interface TopologyState {
   cliOutputs: Record<string, string>;
   /** Last CLI prompt per device (Task 12's console echoes these). */
   cliPrompts: Record<string, string>;
+  /**
+   * Source endpoint of an in-progress click-to-attach cabling gesture:
+   * set by `beginCable`, cleared by `cancelCable`/`completeCable`.
+   */
+  pendingPort: EndpointRef | null;
 
   addDevice(kind: DeviceKind): string;
   removeDevice(id: string): void;
@@ -29,6 +34,18 @@ export interface TopologyState {
   select(id: string | null): void;
   connect(a: EndpointRef, b: EndpointRef): void;
   removeCable(a: EndpointRef): void;
+  /**
+   * Start click-to-attach at `a`. Refused when `a` already carries a
+   * cable — no state change at all (not even a log line).
+   */
+  beginCable(a: EndpointRef): void;
+  /** Abandon the pending click-to-attach gesture, if any. */
+  cancelCable(): void;
+  /**
+   * Finish click-to-attach at `b`: `connect(pendingPort, b)`, then clear
+   * `pendingPort` — cleared even when `connect`'s guards refuse the pair.
+   */
+  completeCable(b: EndpointRef): void;
   /**
    * Run one CLI line and resolve with the command's own `{ cliOutput,
    * prompt }`, or `null` when the request fails or the engine refuses it
@@ -86,7 +103,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
    */
   const cables = new Map<string, EndpointRef>();
 
-  return createStore<TopologyState>()((set) => {
+  return createStore<TopologyState>()((set, get) => {
     /** Merge an engine response: new snapshot + appended logs (+ CLI fields). */
     function merge(res: WorkerResponse, deviceId?: string): void {
       if (res.ok) {
@@ -130,6 +147,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       logs: [],
       cliOutputs: {},
       cliPrompts: {},
+      pendingPort: null,
 
       addDevice(kind) {
         counters[kind] += 1;
@@ -222,6 +240,26 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         cables.delete(endpointKey(a));
         if (peer) cables.delete(endpointKey(peer));
         fire({ type: "remove-link", a });
+      },
+
+      beginCable(a) {
+        // Refused on a busy port with no state change at all — the
+        // synchronous `cables` Map is the authority here, not the lagging
+        // snapshot.
+        if (cables.has(endpointKey(a))) return;
+        set({ pendingPort: a });
+      },
+
+      cancelCable() {
+        set({ pendingPort: null });
+      },
+
+      completeCable(b) {
+        const a = get().pendingPort;
+        if (a) get().connect(a, b);
+        // Cleared unconditionally: `connect`'s guards refusing the pair
+        // still ends the click-to-attach gesture.
+        set({ pendingPort: null });
       },
 
       async sendCli(deviceId, line) {

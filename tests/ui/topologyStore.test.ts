@@ -175,4 +175,62 @@ describe("topologyStore", () => {
     s().connect({ deviceId: sw, port: "Gi0/1" }, { deviceId: pc2, port: "Eth0" });
     expect(requests.filter((r) => r.type === "add-link")).toHaveLength(2);
   });
+
+  it("click-attach: beginCable then completeCable connects and clears pendingPort", () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    const pc = s().addDevice("pc");
+    const sw = s().addDevice("switch");
+    const pcEth0: EndpointRef = { deviceId: pc, port: "Eth0" };
+    const swGi01: EndpointRef = { deviceId: sw, port: "Gi0/1" };
+
+    s().beginCable(pcEth0);
+    expect(s().pendingPort).toEqual(pcEth0);
+
+    s().completeCable(swGi01);
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(1);
+    expect(s().pendingPort).toBeNull();
+  });
+
+  it("click-attach: cancelCable clears without any request", () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    const pc = s().addDevice("pc");
+    const sw = s().addDevice("switch");
+    const before = requests.length;
+
+    s().beginCable({ deviceId: pc, port: "Eth0" });
+    expect(s().pendingPort).not.toBeNull();
+
+    s().cancelCable();
+    expect(s().pendingPort).toBeNull();
+    // Neither beginCable nor cancelCable may send anything to the engine.
+    expect(requests).toHaveLength(before);
+  });
+
+  it("click-attach: beginCable on a busy port is refused", () => {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+
+    const pc = s().addDevice("pc");
+    const sw = s().addDevice("switch");
+    const pcEth0: EndpointRef = { deviceId: pc, port: "Eth0" };
+    const swGi01: EndpointRef = { deviceId: sw, port: "Gi0/1" };
+
+    s().connect(pcEth0, swGi01);
+    expect(requests.filter((r) => r.type === "add-link")).toHaveLength(1);
+
+    // Both endpoints now carry a cable: each beginCable is refused with no
+    // state change at all — pendingPort stays null, not even a log line.
+    const beforeLogs = s().logs.length;
+    const beforeRequests = requests.length;
+    s().beginCable(pcEth0);
+    expect(s().pendingPort).toBeNull();
+    s().beginCable(swGi01);
+    expect(s().pendingPort).toBeNull();
+    expect(s().logs.length).toBe(beforeLogs);
+    expect(requests).toHaveLength(beforeRequests);
+  });
 });

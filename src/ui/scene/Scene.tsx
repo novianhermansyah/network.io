@@ -57,11 +57,13 @@ type DragState =
 
 /**
  * The 3D topology workspace: floor grid, device chassis boxes with port
- * hitboxes, and cables between connected ports. Every gesture maps to a
- * topology-store action — this layer holds no topology state of its own
- * beyond the transient drag and the selected cable (cables have no id in
- * the store, so their selection lives here). The port tooltip is a plain
- * DOM overlay NEXT TO the canvas, not inside it: DOM over the canvas
+ * hitboxes, and cables between connected ports. Cabling is click-to-attach
+ * (click one port, click another — see `handlePortClick`), with the
+ * original drag-to-connect kept as the secondary gesture. Every gesture
+ * maps to a topology-store action — this layer holds no topology state of
+ * its own beyond the transient drag and the selected cable (cables have no
+ * id in the store, so their selection lives here). The port tooltip is a
+ * plain DOM overlay NEXT TO the canvas, not inside it: DOM over the canvas
  * would become the event target and poison R3F's `offsetX`-based
  * raycasting.
  */
@@ -134,11 +136,15 @@ function SceneContents({
   const devices = useStore(defaultStore, (s) => s.devices);
   const snapshot = useStore(defaultStore, (s) => s.snapshot);
   const selectedId = useStore(defaultStore, (s) => s.selectedId);
+  const pendingPort = useStore(defaultStore, (s) => s.pendingPort);
   const select = useStore(defaultStore, (s) => s.select);
   const moveDevice = useStore(defaultStore, (s) => s.moveDevice);
   const connect = useStore(defaultStore, (s) => s.connect);
   const removeCable = useStore(defaultStore, (s) => s.removeCable);
   const removeDevice = useStore(defaultStore, (s) => s.removeDevice);
+  const beginCable = useStore(defaultStore, (s) => s.beginCable);
+  const cancelCable = useStore(defaultStore, (s) => s.cancelCable);
+  const completeCable = useStore(defaultStore, (s) => s.completeCable);
 
   const [drag, setDrag] = useState<DragState | null>(null);
   const [cursor, setCursor] = useState<[number, number, number] | null>(null);
@@ -212,6 +218,12 @@ function SceneContents({
     select(null);
   }
 
+  /** Empty-floor click: deselect and abandon any click-to-attach gesture. */
+  function handleFloorClick(): void {
+    clearSelection();
+    cancelCable();
+  }
+
   function handleDeviceDown(id: string): void {
     select(id);
     setSelectedCable(null);
@@ -223,11 +235,31 @@ function SceneContents({
     setCursor(endpointPosition(ref));
   }
 
+  /**
+   * Click-to-attach routing (the no-drag primary flow): the first port
+   * click starts the cable, the second finishes it — or, on the same port
+   * again, abandons it.
+   */
+  function handlePortClick(ref: EndpointRef): void {
+    if (!pendingPort) {
+      beginCable(ref);
+    } else if (
+      pendingPort.deviceId === ref.deviceId &&
+      pendingPort.port === ref.port
+    ) {
+      cancelCable();
+    } else {
+      completeCable(ref);
+    }
+  }
+
   function handlePortUp(ref: EndpointRef): void {
     if (drag?.kind === "port") {
       const same =
         drag.from.deviceId === ref.deviceId && drag.from.port === ref.port;
-      if (!same) connect(drag.from, ref);
+      // A press released on its own port is a click, not a drag.
+      if (same) handlePortClick(ref);
+      else connect(drag.from, ref);
     }
     setDrag(null);
     setCursor(null);
@@ -241,13 +273,14 @@ function SceneContents({
     onPortHover(info ? { info, x, y } : null);
   }
 
-  /** Track device drags (snapped cells) and cable-drag previews. */
+  /** Track device drags (snapped cells) and cable previews (drag or pending
+   * click-to-attach) — the cursor is the preview line's moving endpoint. */
   useEffect(() => {
     function onMove(e: PointerEvent) {
-      if (!drag) return;
+      if (!drag && !pendingPort) return;
       const cell = pointOnFloor(e.clientX, e.clientY);
       if (!cell) return;
-      if (drag.kind === "device") {
+      if (drag?.kind === "device") {
         moveDevice(drag.id, cell);
       } else {
         setCursor([cell[0], 0, cell[1]]);
@@ -263,12 +296,17 @@ function SceneContents({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [drag, moveDevice, pointOnFloor]);
+  }, [drag, pendingPort, moveDevice, pointOnFloor]);
 
-  /** Delete removes the selected cable or, failing that, the selected device
-   * (never while the user is typing in a panel or the console). */
+  /** Escape abandons a pending click-to-attach; Delete removes the selected
+   * cable or, failing that, the selected device (never while the user is
+   * typing in a panel or the console). */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        cancelCable();
+        return;
+      }
       const action = deleteAction(e.key, e.target, selectedCable, selectedId);
       if (action.kind === "remove-cable") {
         removeCable(action.ref);
@@ -279,14 +317,15 @@ function SceneContents({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedCable, selectedId, removeCable, removeDevice, setSelectedCable]);
+  }, [selectedCable, selectedId, removeCable, removeDevice, setSelectedCable, cancelCable]);
 
   const previewStart =
     drag?.kind === "port" ? endpointPosition(drag.from) : null;
+  const pendingStart = pendingPort ? endpointPosition(pendingPort) : null;
 
   return (
     <>
-      <FloorGrid onFloorClick={clearSelection} />
+      <FloorGrid onFloorClick={handleFloorClick} />
       {Object.values(devices).map((entry) => (
         <DeviceMesh
           key={entry.id}
@@ -318,6 +357,11 @@ function SceneContents({
       })}
       {drag?.kind === "port" && cursor && previewStart && (
         <CableMesh preview start={previewStart} end={cursor} />
+      )}
+      {/* Pending click-to-attach: plain preview line to the cursor (Task 2
+          polishes the visuals). */}
+      {!drag && pendingPort && cursor && pendingStart && (
+        <CableMesh preview start={pendingStart} end={cursor} />
       )}
       <OrbitControls enabled={!drag} maxPolarAngle={Math.PI / 2 - 0.02} />
     </>
