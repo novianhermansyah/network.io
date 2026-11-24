@@ -484,4 +484,20 @@ describe("VLAN CLI commands", () => {
     sw.setTrunkAllowed("Gi0/2", []);
     expect(row(cli.exec("show interfaces"), "Gi0/2")).toContain("NONE");
   });
+
+  it("switchport commands abbreviate through the registry", () => {
+    const sw = new Switch("sw1");
+    const cli = makeSwitchCli(sw);
+    cli.exec("enable");
+    cli.exec("configure terminal");
+    cli.exec("int gi0/1");
+    expect(cli.exec("sw mo acc")).toBe("");
+    expect(cli.exec("sw ac vl 10")).toBe("");
+    cli.exec("end");
+    expect(sw.getState().interfaces[0]).toMatchObject({
+      mode: "access",
+      accessVlan: 10,
+    });
+    expect(cli.exec("sh vl")).toContain("10");
+  });
 });
