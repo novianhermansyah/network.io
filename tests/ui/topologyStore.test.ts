@@ -3,6 +3,7 @@ import { SimHost } from "../../src/core/worker/host";
 import type { PcState } from "../../src/core/devices/pc";
 import type { WorkerRequest } from "../../src/core/worker/protocol";
 import type { EndpointRef } from "../../src/core/types";
+import type { LabCheck, LabDoc, LabObjective } from "../../src/lab/schema";
 import { createTopologyStore } from "../../src/ui/state/topologyStore";
 import { createWorkerClient } from "../../src/ui/state/workerClient";
 
@@ -232,5 +233,193 @@ describe("topologyStore", () => {
     expect(s().pendingPort).toBeNull();
     expect(s().logs.length).toBe(beforeLogs);
     expect(requests).toHaveLength(beforeRequests);
+  });
+});
+
+/** Build a minimal objective around one check. */
+function objective(id: string, check: LabCheck): LabObjective {
+  return { id, title: `Objective ${id}`, text: `Do thing ${id}.`, check };
+}
+
+/** A wired PC pair whose initialConfig gives PC-A the ip 10.0.0.1. */
+function pcPairDoc(objectives: LabObjective[]): LabDoc {
+  return {
+    schema: "netlab/1",
+    meta: { title: "PC pair" },
+    topology: {
+      devices: [
+        { id: "PC-A", kind: "pc", cell: [0, 0] },
+        { id: "PC-B", kind: "pc", cell: [1, 0] },
+      ],
+      links: [
+        { a: { deviceId: "PC-A", port: "Eth0" }, b: { deviceId: "PC-B", port: "Eth0" } },
+      ],
+    },
+    initialConfig: {
+      "PC-A": ["ip address 10.0.0.1 255.255.255.0"],
+      "PC-B": ["ip address 10.0.0.2 255.255.255.0"],
+    },
+    objectives,
+  };
+}
+
+/**
+ * A lab whose boot itself generates engine-log entries: PC-A's ping to
+ * PC-B's unroutable address crosses R1 (no route), so every dropped echo
+ * logs "no route to 10.0.99.2" on the config-line response.
+ */
+function unroutableDoc(objectives: LabObjective[]): LabDoc {
+  return {
+    schema: "netlab/1",
+    meta: { title: "Unroutable" },
+    topology: {
+      devices: [
+        { id: "PC-A", kind: "pc", cell: [0, 0] },
+        { id: "PC-B", kind: "pc", cell: [1, 0] },
+        { id: "R1", kind: "router", cell: [2, 0] },
+      ],
+      links: [
+        { a: { deviceId: "PC-A", port: "Eth0" }, b: { deviceId: "R1", port: "Gi0/0" } },
+      ],
+    },
+    initialConfig: {
+      // Key order IS the application order: R1 must answer ARP before
+      // PC-A's ping can reach it and log "no route to".
+      "R1": [
+        "enable",
+        "configure terminal",
+        "interface Gi0/0",
+        "ip address 10.0.0.2 255.255.255.0",
+        "end",
+      ],
+      "PC-B": ["ip address 10.0.99.2 255.255.255.0"],
+      "PC-A": [
+        "ip address 10.0.0.1 255.255.255.0",
+        "ip default-gateway 10.0.0.2",
+        "ping 10.0.99.2",
+      ],
+    },
+    objectives,
+  };
+}
+
+describe("topologyStore lab slice", () => {
+  it("loadLab stores the doc and refreshLab returns per-objective results", async () => {
+    const store = hostBackedStore();
+    const s = () => store.getState();
+    const doc = pcPairDoc([
+      objective("ok", {
+        type: "config-match",
+        device: "PC-A",
+        path: "ip",
+        op: "eq",
+        value: "10.0.0.1",
+      }),
+      objective("no", {
+        type: "config-match",
+        device: "PC-A",
+        path: "ip",
+        op: "eq",
+        value: "10.9.9.9",
+      }),
+    ]);
+
+    s().loadLab(doc);
+    expect(s().labDoc).toBe(doc);
+
+    await s().refreshLab();
+    const results = s().labResults;
+    expect(results.map((r) => r.id)).toEqual(["ok", "no"]);
+    expect(results[0].result.pass).toBe(true);
+    expect(results[1].result.pass).toBe(false);
+    expect(results[1].result.detail).toContain("expected");
+  });
+
+  it("resetLab re-inits and clears results", async () => {
+    const store = hostBackedStore();
+    const s = () => store.getState();
+    const doc = pcPairDoc([
+      objective("goal", {
+        type: "config-match",
+        device: "PC-A",
+        path: "ip",
+        op: "eq",
+        value: "10.0.0.9",
+      }),
+    ]);
+
+    s().loadLab(doc);
+    await s().refreshLab();
+    expect(s().labResults[0].result.pass).toBe(false);
+
+    // The learner reaches the goal through the ordinary CLI path.
+    await s().sendCli("PC-A", "ip address 10.0.0.9 255.255.255.0");
+    await s().refreshLab();
+    expect(s().labResults[0].result.pass).toBe(true);
+
+    // Reset clears the stale verdicts at once, then re-inits the world:
+    // the learner's change is gone and the goal is red again.
+    const done = s().resetLab();
+    expect(s().labResults).toEqual([]);
+    await done;
+
+    const pc = s().snapshot!.devices.find((d) => d.id === "PC-A");
+    expect((pc!.state as PcState).ip).toBe("10.0.0.1");
+    expect(s().labResults[0].result.pass).toBe(false);
+  });
+
+  it("store responses re-grade a loaded lab without an explicit refresh", async () => {
+    const store = hostBackedStore();
+    const s = () => store.getState();
+    const doc = pcPairDoc([
+      objective("goal", {
+        type: "config-match",
+        device: "PC-A",
+        path: "ip",
+        op: "eq",
+        value: "10.0.0.9",
+      }),
+    ]);
+
+    s().loadLab(doc);
+    await s().refreshLab();
+    expect(s().labResults[0].result.pass).toBe(false);
+
+    await s().sendCli("PC-A", "ip address 10.0.0.9 255.255.255.0");
+    // The response's own merge schedules the re-grade; let the queue drain.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(s().labResults[0].result.pass).toBe(true);
+  });
+
+  it("log feed keeps both lab-boot and learner engine entries", async () => {
+    const store = hostBackedStore();
+    const s = () => store.getState();
+    const doc = unroutableDoc([
+      objective("ip-b", {
+        type: "config-match",
+        device: "PC-B",
+        path: "ip",
+        op: "eq",
+        value: "10.0.99.2",
+      }),
+    ]);
+
+    s().loadLab(doc);
+    await s().refreshLab();
+
+    // Boot's config-line ping logged "no route to" — those entries are in
+    // the runner's window AND in the shared feed (never lost).
+    expect(s().logs).toContain("no route to 10.0.99.2");
+    const entry = "no route to 10.0.99.2";
+    const labBefore = s().labLogs.filter((l) => l === entry).length;
+    expect(labBefore).toBeGreaterThan(0);
+
+    // A learner CLI provokes more engine entries, which bypass the
+    // runner's window but must still reach the shared feed.
+    await s().sendCli("PC-A", "ping 10.0.99.2");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(s().labLogs.filter((l) => l === entry).length).toBe(labBefore);
+    expect(s().logs.filter((l) => l === entry).length).toBeGreaterThan(labBefore);
   });
 });

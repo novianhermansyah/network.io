@@ -2,7 +2,11 @@ import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
 import type { SimSnapshot } from "../../core/snapshot";
 import type { DeviceKind, EndpointRef } from "../../core/types";
-import type { WorkerResponse } from "../../core/worker/protocol";
+import type { SimHost } from "../../core/worker/host";
+import type { WorkerRequest, WorkerResponse } from "../../core/worker/protocol";
+import type { ObjectiveResult } from "../../lab/checks";
+import { LabRunner } from "../../lab/runner";
+import type { LabDoc } from "../../lab/schema";
 import type { SimClient, SimRequest } from "./workerClient";
 import { createWorkerBackedClient } from "./workerClient";
 
@@ -27,6 +31,19 @@ export interface TopologyState {
    * set by `beginCable`, cleared by `cancelCable`/`completeCable`.
    */
   pendingPort: EndpointRef | null;
+
+  /** The loaded lab document, or null when no lab is loaded. */
+  labDoc: LabDoc | null;
+  /** Live verdicts for the loaded lab's objectives (empty until graded). */
+  labResults: ObjectiveResult[];
+  /**
+   * The LabRunner's engine-log window (boot, config-line, and check-run
+   * response entries). The shared `logs` feed receives these same entries
+   * too — the lab seam merges every one of its responses through the same
+   * `merge` learner responses use — so the LogPanel never loses an engine
+   * entry; this window is the lab-scoped view shown in the Lab panel.
+   */
+  labLogs: string[];
 
   addDevice(kind: DeviceKind): string;
   removeDevice(id: string): void;
@@ -55,6 +72,21 @@ export interface TopologyState {
   /** Step virtual time (`advance`) and merge the engine's response. */
   tick(ms: number): Promise<void>;
   refresh(): Promise<void>;
+
+  /**
+   * Load `doc` as the running lab: mirrors its topology into the UI
+   * placement map, boots the world through `LabRunner.start`, and runs an
+   * initial grade. The boot itself is asynchronous (the engine lives
+   * behind the async client); `refreshLab`/`resetLab` serialize behind it.
+   */
+  loadLab(doc: LabDoc): void;
+  /** Re-grade every objective, replacing `labResults` with the verdicts. */
+  refreshLab(): Promise<void>;
+  /**
+   * Clear the verdicts at once, then reboot the lab back to its initial
+   * state (`LabRunner.reset`) and re-grade.
+   */
+  resetLab(): Promise<void>;
 }
 
 /** A zustand store holding the topology state and its actions. */
@@ -104,8 +136,18 @@ export function createTopologyStore(client: SimClient): TopologyStore {
   const cables = new Map<string, EndpointRef>();
 
   return createStore<TopologyState>()((set, get) => {
-    /** Merge an engine response: new snapshot + appended logs (+ CLI fields). */
-    function merge(res: WorkerResponse, deviceId?: string): void {
+    /** The lab document's runner; null when no lab is loaded. */
+    let labRunner: LabRunner | null = null;
+    /** Serializes every lab operation (boot/grade/reset) end to end. */
+    let labQueue: Promise<void> = Promise.resolve();
+
+    /**
+     * Merge an engine response: new snapshot + appended logs (+ CLI fields).
+     * Lab-seam responses (`fromLab`) also flow through here — that is what
+     * keeps the shared feed complete — but only non-lab responses schedule
+     * the live re-grade (a lab's own probe responses must not re-trigger it).
+     */
+    function merge(res: WorkerResponse, deviceId?: string, fromLab = false): void {
       if (res.ok) {
         set((s) => ({
           snapshot: res.snapshot,
@@ -120,6 +162,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       } else {
         set((s) => ({ logs: [...s.logs, res.error] }));
       }
+      if (!fromLab && labRunner) void queueLabOp(doRefresh);
     }
 
     /**
@@ -140,6 +183,124 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         });
     }
 
+    // ---- lab slice: thin wrappers over a LabRunner bound to the client ----
+
+    /** Sentinel thrown by the lab host shim to pause a runner call mid-flight. */
+    const FETCH_MORE = Symbol("fetch-more");
+
+    /**
+     * Run one synchronous `LabRunner` call over the store's async client.
+     * The runner's `SimHost` seam is synchronous, so one logical call runs
+     * as a series of pure re-runs: the runner executes against a shim that
+     * answers from a response cache and pauses at the first request it has
+     * not seen (every request's content derives only from earlier
+     * responses, so a paused run discovers exactly one new genuine
+     * request). That request is fetched through the client and cached,
+     * and the run repeats; the final run — every request a cache hit — is
+     * identical to a synchronous run over those same responses, since the
+     * fetches happen in exactly the request order a sync run would use.
+     *
+     * Log routing: each fetched response is merged into the shared feed
+     * (`fromLab`, so no re-grade loop), and the runner sees the response
+     * too. `resetting` calls (`start`/`reset`) clear the runner's log
+     * window on every pass, so replayed cache hits may deliver their
+     * entries again — the final pass is the complete one. `refresh` never
+     * clears the window, so each response's entries are delivered to the
+     * runner once per call instead.
+     */
+    async function runLabCall<T>(
+      call: (host: SimHost) => T,
+      opts: { resetting: boolean },
+    ): Promise<T> {
+      const cache = new Map<string, WorkerResponse>();
+      const delivered = new Set<string>();
+      for (;;) {
+        let missing: WorkerRequest | undefined;
+        const shim = {
+          handle: (req: WorkerRequest): WorkerResponse => {
+            const key = JSON.stringify({ ...req, id: 0 });
+            const res = cache.get(key);
+            if (!res) {
+              missing = req;
+              throw FETCH_MORE;
+            }
+            const replay = !opts.resetting && delivered.has(key);
+            delivered.add(key);
+            if (!res.ok) return res;
+            return { ...res, logs: replay ? [] : res.logs };
+          },
+        } as unknown as SimHost;
+        try {
+          return call(shim);
+        } catch (err) {
+          if (err !== FETCH_MORE) throw err;
+        }
+        if (!missing) throw new Error("lab call paused without a request");
+        const key = JSON.stringify({ ...missing, id: 0 });
+        const { id: _id, ...rest } = missing;
+        const res = await client.request(rest);
+        cache.set(key, res);
+        merge(res, undefined, true);
+      }
+    }
+
+    /** Append one line per offending `initialConfig` output to the feed. */
+    function surfaceConfigErrors(): void {
+      if (!labRunner) return;
+      const lines: string[] = [];
+      for (const [device, outputs] of Object.entries(labRunner.configErrors)) {
+        for (const output of outputs) {
+          lines.push(`lab config error (${device}): ${output}`);
+        }
+      }
+      if (lines.length > 0) set((s) => ({ logs: [...s.logs, ...lines] }));
+    }
+
+    /** Mirror the runner's log window into `labLogs`. */
+    function syncLabLogs(): void {
+      if (labRunner) set({ labLogs: labRunner.logs });
+    }
+
+    /**
+     * (Re)boot the lab world via `run`. Mid-start failure semantics: when
+     * the host rejects a request partway, the world keeps the partial
+     * state applied so far and `configErrors`/the log feed hold the config
+     * lines applied so far — a broken lab is surfaced, never half-hidden.
+     */
+    async function doBoot(run: (host: SimHost) => void): Promise<void> {
+      if (!labRunner) return;
+      try {
+        await runLabCall(run, { resetting: true });
+      } catch (err) {
+        set((s) => ({ logs: [...s.logs, String(err)] }));
+      }
+      surfaceConfigErrors();
+      syncLabLogs();
+    }
+
+    /** Grade every objective; replaces `labResults` with the verdicts. */
+    async function doRefresh(): Promise<void> {
+      if (!labRunner || !get().labDoc) return;
+      let results: ObjectiveResult[] = [];
+      try {
+        results = await runLabCall((h) => labRunner!.refresh(h), { resetting: false });
+      } catch (err) {
+        set((s) => ({ logs: [...s.logs, String(err)] }));
+      }
+      set({ labResults: results });
+      syncLabLogs();
+    }
+
+    /** Serialize one lab operation behind whatever is in flight. */
+    function queueLabOp(fn: () => Promise<void>): Promise<void> {
+      const run = labQueue.then(fn, fn);
+      labQueue = run.then(
+        () => {},
+        () => {},
+      );
+      return run;
+    }
+
     return {
       devices: {},
       selectedId: null,
@@ -148,6 +309,9 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       cliOutputs: {},
       cliPrompts: {},
       pendingPort: null,
+      labDoc: null,
+      labResults: [],
+      labLogs: [],
 
       addDevice(kind) {
         counters[kind] += 1;
@@ -293,6 +457,51 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         } catch (err) {
           set((s) => ({ logs: [...s.logs, String(err)] }));
         }
+      },
+
+      loadLab(doc) {
+        labRunner = new LabRunner(doc);
+        // The runner's init strips `cell`/`rot` (UI placement), so mirror
+        // the lab's placement into the store's map and rebuild the cable
+        // guards from the lab's links — the world this boots is the world
+        // the scene draws.
+        const devices: Record<string, DeviceEntry> = {};
+        for (const d of doc.topology.devices) {
+          devices[d.id] = { id: d.id, kind: d.kind, cell: [d.cell[0], d.cell[1]] };
+        }
+        cables.clear();
+        for (const link of doc.topology.links) {
+          cables.set(endpointKey(link.a), link.b);
+          cables.set(endpointKey(link.b), link.a);
+        }
+        set({
+          labDoc: doc,
+          labResults: [],
+          labLogs: [],
+          devices,
+          selectedId: null,
+          pendingPort: null,
+          cliOutputs: {},
+          cliPrompts: {},
+        });
+        void queueLabOp(async () => {
+          await doBoot((h) => labRunner!.start(h));
+          await doRefresh();
+        });
+      },
+
+      async refreshLab() {
+        await queueLabOp(doRefresh);
+      },
+
+      async resetLab() {
+        // Stale verdicts clear at once; the queued reboot re-grades the
+        // restored world right after.
+        set({ labResults: [] });
+        await queueLabOp(async () => {
+          await doBoot((h) => labRunner!.reset(h));
+          await doRefresh();
+        });
       },
     };
   });

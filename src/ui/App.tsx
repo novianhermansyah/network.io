@@ -1,21 +1,29 @@
 /**
  * App layout shell: a toolbar, a main canvas region holding the 3D
- * topology scene (Task 11), and the side-panel stack (Task 12): device
- * inspector, xterm CLI console, and engine log tail. The store/worker
- * client live in `./state`.
+ * topology scene (Task 11), and the side-panel tab stack (Task 12):
+ * device inspector, xterm CLI console, engine log tail, and the Lab tab
+ * (RUN + AUTHOR views). The store/worker client live in `./state`.
  *
  * The app is also the ONLY clock driver for the simulation: a 250ms
  * interval advances virtual time at 1x while the tab is visible, and
  * pauses while it is hidden.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import type { DeviceKind } from "../core/types";
 import { defaultStore } from "./state/topologyStore";
 import { Scene } from "./scene/Scene";
 import { CliConsole } from "./panels/CliConsole";
 import { DevicePanel } from "./panels/DevicePanel";
+import { LabAuthorPanel } from "./panels/LabAuthorPanel";
+import { LabPanel } from "./panels/LabPanel";
 import { LogPanel } from "./panels/LogPanel";
+
+const PANEL_TABS = ["Device", "Console", "Log", "Lab"] as const;
+type PanelTab = (typeof PANEL_TABS)[number];
+
+const LAB_MODES = ["Run", "Author"] as const;
+type LabMode = (typeof LAB_MODES)[number];
 
 const styles: Record<string, CSSProperties> = {
   root: {
@@ -68,6 +76,32 @@ const styles: Record<string, CSSProperties> = {
     borderLeft: "1px solid #2a313c",
     overflow: "hidden",
   },
+  tabBar: {
+    display: "flex",
+    gap: "4px",
+    flexShrink: 0,
+  },
+  tab: {
+    flex: 1,
+    background: "transparent",
+    color: "#8b95a5",
+    border: "1px solid transparent",
+    borderRadius: "4px",
+    padding: "4px 8px",
+    fontSize: "12px",
+    cursor: "pointer",
+  },
+  tabActive: {
+    flex: 1,
+    background: "#262c36",
+    color: "#e6e6e6",
+    border: "1px solid #333b47",
+    borderRadius: "4px",
+    padding: "4px 8px",
+    fontSize: "12px",
+    cursor: "pointer",
+    fontWeight: 600,
+  },
   panel: {
     background: "#1c2129",
     border: "1px solid #2a313c",
@@ -77,19 +111,10 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     minHeight: 0,
-  },
-  devicePanel: {
-    flex: "0 1 auto",
-    maxHeight: "32%",
-    overflowY: "auto",
-  },
-  consolePanel: {
     flex: "1 1 auto",
-    minHeight: "200px",
   },
-  logPanel: {
-    flex: "0 0 170px",
-    overflow: "hidden",
+  panelScroll: {
+    overflowY: "auto",
   },
   panelTitle: {
     margin: "0 0 8px",
@@ -154,6 +179,8 @@ function useAutoAdvance(): void {
 export default function App() {
   useAutoAdvance();
   const addDevice = (kind: DeviceKind) => defaultStore.getState().addDevice(kind);
+  const [panelTab, setPanelTab] = useState<PanelTab>("Console");
+  const [labMode, setLabMode] = useState<LabMode>("Run");
 
   return (
     <div style={styles.root}>
@@ -176,15 +203,36 @@ export default function App() {
         </main>
 
         <aside style={styles.panels} aria-label="Panels">
+          <nav style={styles.tabBar} aria-label="Panel tabs">
+            {PANEL_TABS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                style={panelTab === t ? styles.tabActive : styles.tab}
+                onClick={() => setPanelTab(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </nav>
+          {/* Every panel stays mounted; inactive tabs are merely hidden so
+              the xterm session and the author's draft survive tab flips. */}
           <section
-            style={{ ...styles.panel, ...styles.devicePanel }}
+            style={{
+              ...styles.panel,
+              ...styles.panelScroll,
+              display: panelTab === "Device" ? "flex" : "none",
+            }}
             aria-label="Device inspector"
           >
             <h2 style={styles.panelTitle}>Device</h2>
             <DevicePanel />
           </section>
           <section
-            style={{ ...styles.panel, ...styles.consolePanel }}
+            style={{
+              ...styles.panel,
+              display: panelTab === "Console" ? "flex" : "none",
+            }}
             aria-label="CLI console"
           >
             <h2 style={styles.panelTitle}>Console</h2>
@@ -193,11 +241,55 @@ export default function App() {
             </div>
           </section>
           <section
-            style={{ ...styles.panel, ...styles.logPanel }}
+            style={{
+              ...styles.panel,
+              display: panelTab === "Log" ? "flex" : "none",
+            }}
             aria-label="Engine log"
           >
             <h2 style={styles.panelTitle}>Log</h2>
             <LogPanel />
+          </section>
+          <section
+            style={{
+              ...styles.panel,
+              display: panelTab === "Lab" ? "flex" : "none",
+            }}
+            aria-label="Lab"
+          >
+            <h2 style={styles.panelTitle}>Lab</h2>
+            <div style={styles.tabBar}>
+              {LAB_MODES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  style={labMode === m ? styles.tabActive : styles.tab}
+                  onClick={() => setLabMode(m)}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div
+              style={{
+                display: labMode === "Run" ? "flex" : "none",
+                flexDirection: "column",
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              <LabPanel />
+            </div>
+            <div
+              style={{
+                display: labMode === "Author" ? "flex" : "none",
+                flexDirection: "column",
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              <LabAuthorPanel />
+            </div>
           </section>
         </aside>
       </div>

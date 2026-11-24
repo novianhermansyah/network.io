@@ -1,0 +1,242 @@
+import { useState } from "react";
+import type { CSSProperties } from "react";
+import { useStore } from "zustand";
+import type { LabDoc } from "../../lab/schema";
+import { defaultStore } from "../state/topologyStore";
+import { LabFileButtons } from "./LabFileButtons";
+
+const styles: Record<string, CSSProperties> = {
+  box: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto",
+  },
+  placeholder: {
+    color: "#5c6675",
+    fontSize: "12px",
+    margin: "0 0 4px",
+  },
+  title: {
+    margin: "0 0 4px",
+    fontSize: "14px",
+    fontWeight: 600,
+  },
+  description: {
+    margin: "0 0 8px",
+    fontSize: "12px",
+    color: "#b7c0cd",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+  banner: {
+    margin: "0 0 8px",
+    padding: "6px 10px",
+    background: "#12261a",
+    border: "1px solid #3fb950",
+    borderRadius: "4px",
+    color: "#3fb950",
+    fontSize: "13px",
+    fontWeight: 600,
+  },
+  list: {
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+  },
+  row: {
+    background: "#14171c",
+    border: "1px solid #2a313c",
+    borderRadius: "4px",
+    padding: "8px",
+  },
+  rowHead: {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+  },
+  mark: {
+    fontSize: "13px",
+    fontWeight: 700,
+    flexShrink: 0,
+  },
+  rowTitle: {
+    flex: 1,
+    fontSize: "12px",
+    fontWeight: 600,
+  },
+  hintButton: {
+    background: "#262c36",
+    color: "#e6e6e6",
+    border: "1px solid #333b47",
+    borderRadius: "4px",
+    padding: "2px 8px",
+    fontSize: "11px",
+    cursor: "pointer",
+    flexShrink: 0,
+  },
+  text: {
+    margin: "4px 0 0",
+    fontSize: "12px",
+    color: "#b7c0cd",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+  hint: {
+    margin: "6px 0 0",
+    padding: "4px 8px",
+    background: "#2a2416",
+    border: "1px solid #d29922",
+    borderRadius: "4px",
+    fontSize: "12px",
+    color: "#e3b341",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+  actions: {
+    display: "flex",
+    gap: "8px",
+    marginTop: "10px",
+  },
+  button: {
+    background: "#262c36",
+    color: "#e6e6e6",
+    border: "1px solid #333b47",
+    borderRadius: "4px",
+    padding: "4px 10px",
+    fontSize: "12px",
+    cursor: "pointer",
+    flexShrink: 0,
+  },
+  logs: {
+    marginTop: "10px",
+  },
+  logsSummary: {
+    cursor: "pointer",
+    fontSize: "11px",
+    color: "#8b95a5",
+    textTransform: "uppercase",
+    letterSpacing: "0.04em",
+  },
+  logsBox: {
+    margin: "6px 0 0",
+    maxHeight: "140px",
+    overflowY: "auto",
+    fontFamily: 'Consolas, "Courier New", monospace',
+    fontSize: "11px",
+    lineHeight: "1.5",
+    color: "#b7c0cd",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+};
+
+/** `meta.description` is an optional add-only field the schema ignores. */
+type LabMeta = LabDoc["meta"] & { description?: string };
+
+/**
+ * The Lab tab's RUN view: the loaded lab's guide. Objectives render in
+ * order as checklist rows (live green/red), instruction `text` is shown
+ * verbatim with line breaks preserved, a failing row offers its hint on
+ * click, and a "Lab passed" banner appears when every row is green.
+ * Verdicts re-grade on every store response (the store schedules it) and
+ * on demand via Re-check; Reset lab boots the world back to its start.
+ */
+export function LabPanel() {
+  const labDoc = useStore(defaultStore, (s) => s.labDoc);
+  const labResults = useStore(defaultStore, (s) => s.labResults);
+  const labLogs = useStore(defaultStore, (s) => s.labLogs);
+  const [hintFor, setHintFor] = useState<string | null>(null);
+
+  const importDoc = (doc: LabDoc) => defaultStore.getState().loadLab(doc);
+
+  if (!labDoc) {
+    return (
+      <div style={styles.box}>
+        <p style={styles.placeholder}>
+          No lab loaded. Import a lab JSON file to begin.
+        </p>
+        <LabFileButtons getDoc={() => null} onImported={importDoc} />
+      </div>
+    );
+  }
+
+  const meta = labDoc.meta as LabMeta;
+  const resultsById = new Map(labResults.map((r) => [r.id, r]));
+  const allGreen = labResults.length > 0 && labResults.every((r) => r.result.pass);
+
+  return (
+    <div style={styles.box}>
+      <h3 style={styles.title}>{labDoc.meta.title}</h3>
+      {meta.description && <p style={styles.description}>{meta.description}</p>}
+      {allGreen && (
+        <p style={styles.banner} role="status">
+          Lab passed
+        </p>
+      )}
+      <ol style={styles.list}>
+        {labDoc.objectives.map((o, i) => {
+          const result = resultsById.get(o.id);
+          const pass = result?.result.pass ?? false;
+          const failing = result !== undefined && !pass;
+          const hints = (labDoc.hints ?? []).filter((h) => h.for === o.id);
+          return (
+            <li key={o.id} style={styles.row}>
+              <div style={styles.rowHead}>
+                <span
+                  style={{ ...styles.mark, color: pass ? "#3fb950" : "#f85149" }}
+                  aria-label={pass ? "passed" : "not passed"}
+                >
+                  {pass ? "✓" : "✗"}
+                </span>
+                <span style={styles.rowTitle}>
+                  {i + 1}. {o.title}
+                </span>
+                {failing && hints.length > 0 && (
+                  <button
+                    type="button"
+                    style={styles.hintButton}
+                    onClick={() => setHintFor(hintFor === o.id ? null : o.id)}
+                  >
+                    {hintFor === o.id ? "Hide hint" : "Hint"}
+                  </button>
+                )}
+              </div>
+              <p style={styles.text}>{o.text}</p>
+              {failing &&
+                hintFor === o.id &&
+                hints.map((h) => (
+                  <p key={h.text} style={styles.hint}>
+                    {h.text}
+                  </p>
+                ))}
+            </li>
+          );
+        })}
+      </ol>
+      <div style={styles.actions}>
+        <button
+          type="button"
+          style={styles.button}
+          onClick={() => void defaultStore.getState().refreshLab()}
+        >
+          Re-check
+        </button>
+        <button
+          type="button"
+          style={styles.button}
+          onClick={() => void defaultStore.getState().resetLab()}
+        >
+          Reset lab
+        </button>
+      </div>
+      <LabFileButtons getDoc={() => labDoc} onImported={importDoc} />
+      <details style={styles.logs}>
+        <summary style={styles.logsSummary}>Lab engine log</summary>
+        <pre style={styles.logsBox}>{labLogs.join("\n")}</pre>
+      </details>
+    </div>
+  );
+}
