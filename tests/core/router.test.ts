@@ -89,12 +89,14 @@ describe("Router", () => {
       ip: "10.0.0.1",
       mask: "255.255.255.0",
       up: true,
+      encapVlan: null,
     });
     expect(st.interfaces).toContainEqual({
       port: "Gi0/1",
       ip: "10.0.1.1",
       mask: "255.255.255.0",
       up: true,
+      encapVlan: null,
     });
     expect(st.routes).toContainEqual({
       prefix: "10.0.0.0/24",

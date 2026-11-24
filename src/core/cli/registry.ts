@@ -79,24 +79,32 @@ function parsePattern(pattern: string): ParsedPattern {
  *   full-arity -> `{ ambiguous }` with the typed input.
  */
 export class CommandRegistry {
-  private readonly defs: CommandDef[] = [];
-  private readonly patterns = new Map<CommandDef, ParsedPattern>();
+  private readonly entries: { def: CommandDef; parsed: ParsedPattern }[] = [];
 
   add(def: CommandDef): void {
-    this.defs.push(def);
-    this.patterns.set(def, parsePattern(def.pattern));
+    this.entries.push({ def, parsed: parsePattern(def.pattern) });
   }
 
-  match(mode: CliMode, tokens: string[]): MatchResult {
+  /**
+   * Match `tokens` against this registry merged with `others`. The merged
+   * candidate pool is what ambiguity resolution runs over, so a typed
+   * abbreviation that prefix-matches both a built-in and a device command
+   * is reported ambiguous rather than silently resolving to whichever
+   * registry was consulted first.
+   */
+  match(mode: CliMode, tokens: string[], ...others: CommandRegistry[]): MatchResult {
     if (tokens.length === 0) return "nomatch";
+    const entries = [
+      ...this.entries,
+      ...others.flatMap((o) => o.entries),
+    ];
     let exact: { def: CommandDef; args: Record<string, string> } | null = null;
     let exactCount = 0;
     const candidates: { def: CommandDef; args: Record<string, string> }[] = [];
     let anyFull = false;
-    for (const def of this.defs) {
+    for (const { def, parsed: p } of entries) {
       if (!def.modes.includes(mode)) continue;
-      const p = this.patterns.get(def);
-      if (!p || tokens.length > p.tokens.length) continue;
+      if (tokens.length > p.tokens.length) continue;
       const args: Record<string, string> = {};
       let ok = true;
       let literalsExact = true;

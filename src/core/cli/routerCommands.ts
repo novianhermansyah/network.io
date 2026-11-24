@@ -1,4 +1,5 @@
 import type { Router, RouterState } from "../devices/router";
+import { parseSubinterfaceKey } from "../devices/router";
 import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
 import { CliEngine } from "./engine";
 import { formatPing } from "./formatPing";
@@ -6,6 +7,13 @@ import type { CommandDef } from "./registry";
 import { isIpv4, isPrefix } from "./validators";
 
 const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
+
+/** A VLAN id: decimal integer in 1..4094, else null. */
+function parseVlanId(s: string): number | null {
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 1 && n <= 4094 ? n : null;
+}
 
 function formatShowRoute(state: RouterState): string {
   const lines = ["Codes: C - connected, S - static"];
@@ -66,11 +74,40 @@ export function routerCommands(r: Router): CommandDef[] {
       run: (args, ctx) => {
         // Parameter values match exactly but case-insensitively: `int gi0/0`
         // finds port Gi0/0 and enters config-if scoped to the real port id.
-        const port = r.ports.find(
-          (p) => p.id.toLowerCase() === args.name.toLowerCase(),
+        // A subinterface name (`Gi0/0.10`) validates its physical part exists
+        // and its VLAN is in range, then scopes config-if to `Gi0/0.10`.
+        const sub = parseSubinterfaceKey(args.name);
+        if (sub === null) {
+          const port = r.ports.find(
+            (p) => p.id.toLowerCase() === args.name.toLowerCase(),
+          );
+          if (!port) return ERR_NOMATCH;
+          ctx.setMode("config-if", { interface: port.id });
+          return;
+        }
+        const phys = r.ports.find(
+          (p) => p.id.toLowerCase() === sub.physical.toLowerCase(),
         );
-        if (!port) return ERR_NOMATCH;
-        ctx.setMode("config-if", { interface: port.id });
+        if (!phys) return ERR_NOMATCH;
+        if (parseVlanId(String(sub.vlan)) === null) return ERR_NOMATCH;
+        ctx.setMode("config-if", { interface: `${phys.id}.${sub.vlan}` });
+      },
+    },
+    {
+      pattern: "encapsulation dot1Q <vlan>",
+      modes: ["config-if"],
+      help: "Set encapsulation type and VLAN ID",
+      run: (args, ctx) => {
+        // The encapsulation VLAN must equal the subinterface key's own vlan
+        // part (`Gi0/0.10` -> 10); a mismatch is the pinned nomatch error.
+        const iface = ctx.currentInterface();
+        if (iface === null) return ERR_NOMATCH;
+        const sub = parseSubinterfaceKey(iface);
+        if (sub === null) return ERR_NOMATCH;
+        const vlan = parseVlanId(args.vlan);
+        if (vlan === null || vlan !== sub.vlan) return ERR_NOMATCH;
+        r.setSubinterface(sub.physical, vlan, {});
+        return "";
       },
     },
     {

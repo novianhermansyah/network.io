@@ -23,11 +23,46 @@ export const ROUTER_PORT_COUNT = 4;
 
 const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
 
+/**
+ * Split an interface key into its physical port and dot1Q VLAN, or null
+ * when `key` names a physical interface (`Gi0/0`). A subinterface key is
+ * `${port}.${vlan}` (e.g. `Gi0/0.10`); the VLAN is the decimal digits
+ * after the first `.`.
+ */
+export function parseSubinterfaceKey(
+  key: PortId,
+): { physical: PortId; vlan: number } | null {
+  const dot = key.indexOf(".");
+  if (dot < 0) return null;
+  const vlanStr = key.slice(dot + 1);
+  if (!/^\d+$/.test(vlanStr)) return null;
+  return { physical: key.slice(0, dot), vlan: Number(vlanStr) };
+}
+
+/**
+ * The physical port a frame leaves on and the VLAN tag to stamp (null =
+ * untagged). A subinterface key (`Gi0/0.10`) egresses on its physical
+ * port tagged with its VID; a physical key egresses untagged.
+ */
+function egressInfo(key: PortId): { port: PortId; vlan: number | null } {
+  const sub = parseSubinterfaceKey(key);
+  return sub === null
+    ? { port: key, vlan: null }
+    : { port: sub.physical, vlan: sub.vlan };
+}
+
 /** JSON-serializable snapshot of a router's state. */
 export interface RouterState {
   kind: "router";
   hostname: string;
-  interfaces: { port: PortId; ip: Ipv4 | null; mask: Ipv4 | null; up: boolean }[];
+  interfaces: {
+    port: PortId;
+    ip: Ipv4 | null;
+    mask: Ipv4 | null;
+    up: boolean;
+    /** The dot1Q VLAN a subinterface is bound to, else null (physical). */
+    encapVlan: number | null;
+  }[];
   routes: { prefix: Ipv4Prefix; via: string }[];
 }
 
@@ -153,6 +188,19 @@ export class Router implements DeviceModel {
     this.rib = rib;
   }
 
+  /**
+   * Configure a dot1Q subinterface `${port}.${vlan}` (e.g. `Gi0/0.10`).
+   * Exact-key lookup only; the subinterface lives independently of the
+   * physical `port` (Review Focus 3). Unspecified fields keep their value.
+   */
+  setSubinterface(
+    port: PortId,
+    vlan: number,
+    cfg: { ip?: Ipv4; mask?: Ipv4; up?: boolean },
+  ): void {
+    this.setInterface(`${port}.${vlan}`, cfg);
+  }
+
   /** Add (or replace) a static route. */
   addStaticRoute(prefix: Ipv4Prefix, via: RouteVia): void {
     const rec = { prefix, via };
@@ -184,11 +232,13 @@ export class Router implements DeviceModel {
         if (!pkt.senderIp) pkt.senderIp = this.ifaces.get(port)?.ip ?? "0.0.0.0";
         const dstMac =
           pkt.op === "request" ? BROADCAST_MAC : (pkt.targetMac ?? BROADCAST_MAC);
-        ctx.send(port, {
+        // A subinterface's ARP leaves on its physical port, tagged with its VID.
+        const { port: physPort, vlan } = egressInfo(port);
+        ctx.send(physPort, {
           kind: "ethernet",
           srcMac: this.macOf(port),
           dstMac,
-          vlan: null,
+          vlan,
           forwardCount: 0,
           payload: pkt,
         });
@@ -204,15 +254,29 @@ export class Router implements DeviceModel {
   }
 
   onFrame(port: PortId, frame: EthernetFrame): void {
+    // Demux the frame to its logical interface. A tagged frame arriving on
+    // physical `Gi0/0` with VID 10 is delivered to subinterface `Gi0/0.10`;
+    // an untagged frame to the physical `Gi0/0` itself. Tagged frames for an
+    // unconfigured subinterface are dropped.
+    let logical: PortId;
+    if (frame.vlan !== null) {
+      logical = `${port}.${frame.vlan}`;
+      if (!this.ifaces.has(logical)) return;
+    } else {
+      logical = port;
+    }
     // Admin-down ingress: nothing is delivered or forwarded, not even a
     // frame destined to the down interface's own IP.
-    if (!this.isUp(port)) return;
-    if (frame.dstMac !== this.macOf(port) && frame.dstMac !== BROADCAST_MAC) {
+    if (!this.isUp(logical)) return;
+    if (
+      frame.dstMac !== this.macOf(logical) &&
+      frame.dstMac !== BROADCAST_MAC
+    ) {
       return;
     }
     const p = frame.payload;
     if (p.kind === "arp") {
-      this.arpAgent?.onArpPacket(port, p);
+      this.arpAgent?.onArpPacket(logical, p);
       return;
     }
     const localIp = this.ipOf(p.dst);
@@ -385,11 +449,13 @@ export class Router implements DeviceModel {
   /** Put an IPv4 packet on the wire as a fresh Ethernet frame. */
   private emit(outPort: PortId, dstMac: Mac, pkt: Ipv4Packet): void {
     if (!this.isUp(outPort)) return;
-    this.ctx?.send(outPort, {
+    // A subinterface egresses on its physical port, tagged with its VID.
+    const { port: physPort, vlan } = egressInfo(outPort);
+    this.ctx?.send(physPort, {
       kind: "ethernet",
       srcMac: this.macOf(outPort),
       dstMac,
-      vlan: null,
+      vlan,
       forwardCount: 0,
       payload: pkt,
     });
@@ -428,11 +494,18 @@ export class Router implements DeviceModel {
         ip: cfg?.ip ?? null,
         mask: cfg?.mask ?? null,
         up: cfg?.up ?? true,
+        encapVlan: parseSubinterfaceKey(p.id)?.vlan ?? null,
       });
     }
     for (const [port, cfg] of this.ifaces) {
       if (seen.has(port)) continue;
-      rows.push({ port, ip: cfg.ip, mask: cfg.mask, up: cfg.up });
+      rows.push({
+        port,
+        ip: cfg.ip,
+        mask: cfg.mask,
+        up: cfg.up,
+        encapVlan: parseSubinterfaceKey(port)?.vlan ?? null,
+      });
     }
     return rows;
   }

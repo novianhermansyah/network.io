@@ -64,9 +64,11 @@ export class CliEngine {
     if (trimmed === "") return "";
     if (trimmed === "help" || trimmed.endsWith("?")) return this.helpListing();
     const tokens = trimmed.split(/\s+/);
-    const builtin = this.builtins.match(this.mode, tokens);
-    if (builtin !== "nomatch") return this.render(builtin);
-    return this.render(this.registry.match(this.mode, tokens));
+    // Built-ins and device commands resolve against a MERGED candidate
+    // pool, so an abbreviation spanning both (e.g. `en` -> `end` +
+    // `encapsulation`) is reported ambiguous instead of silently running
+    // whichever registry happened to be consulted first.
+    return this.render(this.builtins.match(this.mode, tokens, this.registry));
   }
 
   /** Map a match result to its pinned output string and run it if matched. */
@@ -98,11 +100,12 @@ export class CliEngine {
   }
 
   /**
-   * Engine built-ins, matched before the device registry with the same
-   * abbreviation semantics. Mode gating lives in `modes` and in whether a
-   * built-in is registered at all (`enable`-ladder only when enabled), so
-   * a built-in that cannot run falls through to the device registry and
-   * ends in the pinned nomatch error.
+   * Engine built-ins, resolved in the SAME merged candidate pool as the
+   * device commands (see `exec`), so abbreviation ambiguity spans both.
+   * Mode gating lives in `modes` and in whether a built-in is registered
+   * at all (`enable`-ladder only when enabled), so a built-in that cannot
+   * run in this mode is skipped and the input ends in the pinned nomatch
+   * error when nothing else matches.
    */
   private registerBuiltIns(): void {
     if (this.enableCommand) {
