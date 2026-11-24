@@ -32,9 +32,9 @@ Three working examples ship with the app in [`labs/`](../labs):
 
 ### Hand-editing the JSON
 
-The exported file is plain JSON — edit it in any editor. Two things are
-only authorable this way (the author view preserves them on export but
-does not edit them):
+The exported file is plain JSON — edit it in any editor. A few things
+are only authorable this way (the author view preserves them on export
+but does not edit them):
 
 - **`initialConfig`** — CLI lines applied device-by-device, in order,
   when the lab starts. Use it to pre-configure the parts the lab is not
@@ -42,6 +42,8 @@ does not edit them):
   router).
 - **`hints`** — optional per-objective hints (`{ "for": <objectiveId>,
   "text": ... }`) the learner can reveal in the run view.
+- **Optional `meta` fields** — `author`, `difficulty`, `tags`, and any
+  unknown future fields ride through the author view untouched.
 
 Objective guide text (`objectives[].text`) is multi-line and preserved
 verbatim — write real instructions, not one-liners.
@@ -232,8 +234,10 @@ value fails with `op '...' requires a value` rather than guessing.
   written today never breaks tomorrow.
 - **Unknown fields are ignored but preserved.** The validator never
   rejects a field it does not know, and such fields survive an
-  import→export round trip. (This is how `meta.description` already
-  flows through the author view.)
+  import→export round trip: the run view's export returns the loaded
+  document, and the author view spreads the loaded fields (`meta`
+  extras, device `rot`, unknown fields everywhere) under its form
+  fields.
 
 ## Validation
 

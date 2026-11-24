@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "zustand";
+import type { SimSnapshot } from "../../core/snapshot";
 import type { EndpointRef } from "../../core/types";
 import { capturePredicate, suggestPaths } from "../../lab/capture";
 import type { LabCheck, LabDoc } from "../../lab/schema";
 import { defaultStore } from "../state/topologyStore";
+import type { DeviceEntry } from "../state/topologyStore";
 import { LabFileButtons } from "./LabFileButtons";
 
 const styles: Record<string, CSSProperties> = {
@@ -133,11 +135,20 @@ type Op = (typeof OPS)[number];
 type LabMeta = LabDoc["meta"] & { description?: string };
 
 /** One authored objective: identity, guide text, and its pinned check. */
-interface ObjectiveRow {
+export interface ObjectiveRow {
   id: string;
   title: string;
   text: string;
   check: LabCheck;
+}
+
+/** The authoring form state `buildAuthorDoc` exports. */
+export interface AuthorDraft {
+  title: string;
+  description: string;
+  rows: ObjectiveRow[];
+  hints: { for: string; text: string }[];
+  initialConfig: Record<string, string[]> | undefined;
 }
 
 function checkSummary(check: LabCheck): string {
@@ -159,15 +170,91 @@ function parseCheckValue(op: Op, raw: string): unknown {
 }
 
 /**
+ * Compose the export document: the draft over the sandbox's current
+ * topology (`devices` placement and `snapshot` port peers). The LOADED
+ * lab's fields spread through — `meta` extras, device `rot`, objective,
+ * link, and top-level unknown fields — with the form's fields as
+ * overrides, so an import→export round trip loses nothing (the `netlab/1`
+ * compatibility promise).
+ */
+export function buildAuthorDoc(
+  loaded: LabDoc | null,
+  draft: AuthorDraft,
+  devices: DeviceEntry[],
+  snapshot: SimSnapshot | null,
+): LabDoc {
+  // Devices: live placement (id/kind/cell) over the loaded entry's `rot`
+  // and any unknown fields.
+  const outDevices = devices.map((d) => {
+    const prior = loaded?.topology.devices.find((ld) => ld.id === d.id);
+    return { ...(prior ?? {}), id: d.id, kind: d.kind, cell: d.cell };
+  });
+  const deviceIds = new Set(outDevices.map((d) => d.id));
+  // Links from the snapshot's port peers, deduped per unordered pair; the
+  // loaded link on the same pair spreads its extras through.
+  const seen = new Set<string>();
+  const links: { a: EndpointRef; b: EndpointRef }[] = [];
+  const pairKey = (l: { a: EndpointRef; b: EndpointRef }) =>
+    [`${l.a.deviceId}/${l.a.port}`, `${l.b.deviceId}/${l.b.port}`].sort().join("|");
+  for (const dev of snapshot?.devices ?? []) {
+    for (const p of dev.ports) {
+      if (!p.peer) continue;
+      const key = [`${dev.id}/${p.id}`, `${p.peer.deviceId}/${p.peer.port}`]
+        .sort()
+        .join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const prior = loaded?.topology.links.find((l) => pairKey(l) === key);
+      links.push({
+        ...(prior ?? {}),
+        a: { deviceId: dev.id, port: p.id },
+        b: p.peer,
+      });
+    }
+  }
+  // Meta: the loaded `meta` (author/difficulty/tags/unknown fields) under
+  // the form's title/description overrides.
+  const meta: LabMeta = { ...(loaded?.meta ?? {}), title: draft.title };
+  if (draft.description.trim() !== "") {
+    meta.description = draft.description;
+  } else {
+    delete meta.description;
+  }
+  // Objectives: the rows over their loaded counterparts' extras.
+  const objectives = draft.rows.map((r) => {
+    const prior = loaded?.objectives.find((o) => o.id === r.id);
+    return { ...(prior ?? {}), id: r.id, title: r.title, text: r.text, check: r.check };
+  });
+  const doc: LabDoc = {
+    ...(loaded ?? {}),
+    schema: "netlab/1",
+    meta,
+    topology: { ...(loaded?.topology ?? {}), devices: outDevices, links },
+    objectives,
+  };
+  const keptHints = draft.hints.filter((h) => draft.rows.some((r) => r.id === h.for));
+  if (keptHints.length > 0) doc.hints = keptHints;
+  else delete doc.hints;
+  const keptConfig: Record<string, string[]> = {};
+  for (const [device, lines] of Object.entries(draft.initialConfig ?? {})) {
+    if (deviceIds.has(device)) keptConfig[device] = lines;
+  }
+  if (Object.keys(keptConfig).length > 0) doc.initialConfig = keptConfig;
+  else delete doc.initialConfig;
+  return doc;
+}
+
+/**
  * The Lab tab's AUTHOR view: a title/description pair plus an objective
  * list builder. Checks come from capturing the SELECTED device's current
  * state (`suggestPaths` picker + `capturePredicate`) or from manual path
  * entry with an op selector; connectivity objectives take from/to device
  * ids. Export downloads a `netlab/1` JSON of the draft over the CURRENT
  * sandbox topology; import round-trips through `loadLab` (this form
- * re-seeds from the loaded lab). `hints`/`initialConfig` imported from a
- * file are preserved on export (pruned to live objective/device ids) —
- * they are authored by hand-editing the JSON in v1.
+ * re-seeds from the loaded lab). Everything the form does not edit is
+ * preserved on export (`hints`/`initialConfig`, pruned to live
+ * objective/device ids, plus `meta` extras, device `rot`, and unknown
+ * fields) — those are authored by hand-editing the JSON in v1.
  */
 export function LabAuthorPanel() {
   const labDoc = useStore(defaultStore, (s) => s.labDoc);
@@ -280,47 +367,12 @@ export function LabAuthorPanel() {
   /** The export document: the draft over the current sandbox topology. */
   function buildDoc(): LabDoc {
     const state = defaultStore.getState();
-    const devices = Object.values(state.devices).map((d) => ({
-      id: d.id,
-      kind: d.kind,
-      cell: d.cell,
-    }));
-    const deviceIds = new Set(devices.map((d) => d.id));
-    // Links from the snapshot's port peers, deduped per unordered pair.
-    const seen = new Set<string>();
-    const links: { a: EndpointRef; b: EndpointRef }[] = [];
-    for (const dev of state.snapshot?.devices ?? []) {
-      for (const p of dev.ports) {
-        if (!p.peer) continue;
-        const key = [`${dev.id}/${p.id}`, `${p.peer.deviceId}/${p.peer.port}`]
-          .sort()
-          .join("|");
-        if (seen.has(key)) continue;
-        seen.add(key);
-        links.push({ a: { deviceId: dev.id, port: p.id }, b: p.peer });
-      }
-    }
-    const meta: LabMeta = { title };
-    if (description.trim() !== "") meta.description = description;
-    const doc: LabDoc = {
-      schema: "netlab/1",
-      meta,
-      topology: { devices, links },
-      objectives: rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        text: r.text,
-        check: r.check,
-      })),
-    };
-    const keptHints = hints.filter((h) => rows.some((r) => r.id === h.for));
-    if (keptHints.length > 0) doc.hints = keptHints;
-    const keptConfig: Record<string, string[]> = {};
-    for (const [device, lines] of Object.entries(initialConfig ?? {})) {
-      if (deviceIds.has(device)) keptConfig[device] = lines;
-    }
-    if (Object.keys(keptConfig).length > 0) doc.initialConfig = keptConfig;
-    return doc;
+    return buildAuthorDoc(
+      labDoc,
+      { title, description, rows, hints, initialConfig },
+      Object.values(state.devices),
+      state.snapshot,
+    );
   }
 
   return (
@@ -541,8 +593,9 @@ export function LabAuthorPanel() {
         <LabFileButtons getDoc={buildDoc} onImported={(doc) => defaultStore.getState().loadLab(doc)} />
         <p style={styles.hint}>
           Export uses the current sandbox topology (devices, placement, and
-          links). Hints and initial config from an imported file are kept on
-          export; edit them in the JSON to author them.
+          links). Hints, initial config, and other imported fields (author,
+          difficulty, tags, ...) are kept on export; edit them in the JSON to
+          author them.
         </p>
       </div>
     </div>
