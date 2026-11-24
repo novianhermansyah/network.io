@@ -12,6 +12,13 @@ import { DeviceMesh, portWorldPosition } from "./DeviceMesh";
 import { FloorGrid } from "./FloorGrid";
 import type { PortInfo } from "./PortMarker";
 
+/**
+ * Screen-pixel movement beyond which a floor press is a drag (e.g. a
+ * camera orbit), not a click. R3F reports the press-to-release distance
+ * as the floor click event's `delta`.
+ */
+const FLOOR_CLICK_MAX_DELTA_PX = 4;
+
 /** Fallback ports per kind so the scene renders before the first snapshot. */
 const DEFAULT_PORTS: Record<DeviceKind, string[]> = {
   pc: ["Eth0"],
@@ -218,8 +225,15 @@ function SceneContents({
     select(null);
   }
 
-  /** Empty-floor click: deselect and abandon any click-to-attach gesture. */
-  function handleFloorClick(): void {
+  /**
+   * Empty-floor click: deselect and abandon any click-to-attach gesture.
+   * R3F synthesizes a floor "click" for ANY press/release pair over the
+   * floor — camera-orbit drags included — so only a near-stationary press
+   * counts; a moved press must do NOTHING, or orbiting would silently kill
+   * a pending cable.
+   */
+  function handleFloorClick(delta: number): void {
+    if (delta > FLOOR_CLICK_MAX_DELTA_PX) return;
     clearSelection();
     cancelCable();
   }
