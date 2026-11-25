@@ -402,30 +402,64 @@ describe("progress", () => {
  * tests can assert what was pushed and what the pull returns.
  */
 function fakeSupabase() {
-  const selectRows: Array<{ table: string; rows: unknown[] }> = [];
+  const tables: Record<string, Array<Record<string, unknown>>> = {
+    progress: [],
+    progress_meta: [],
+  };
   const upserts: Array<{ table: string; rows: unknown[] }> = [];
   const eqFilters: Array<{ table: string; col: string; val: unknown }> = [];
+  const pk = (table: string, row: Record<string, unknown>): string =>
+    table === "progress"
+      ? `${row.user_id}|${row.scope}|${row.path_id}|${row.item_id}`
+      : `${row.user_id}|${row.path_id}`;
+
+  const upsertRows = (
+    table: string,
+    rows: Array<Record<string, unknown>>,
+  ): void => {
+    for (const row of rows) {
+      const key = pk(table, row);
+      const hit = tables[table].find((r) => pk(table, r) === key);
+      if (hit) Object.assign(hit, row);
+      else tables[table].push({ ...row });
+    }
+  };
+
   function from(table: string) {
+    const filters: Array<{ col: string; val: unknown }> = [];
     const builder = {
       select: () => builder,
       upsert: (rows: unknown[]) => {
         upserts.push({ table, rows });
+        upsertRows(table, rows as Array<Record<string, unknown>>);
         return Promise.resolve({ error: null });
       },
       eq: (col: string, val: unknown) => {
+        filters.push({ col, val });
         eqFilters.push({ table, col, val });
         return builder;
       },
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
-        Promise.resolve(
-          selectRows.length > 0
-            ? { data: selectRows[selectRows.length - 1].rows, error: null }
-            : { data: [], error: null },
-        ).then(resolve, reject),
+        Promise.resolve({
+          data: tables[table].filter((r) =>
+            filters.every((f) => r[f.col] === f.val),
+          ),
+          error: null,
+        }).then(resolve, reject),
     };
     return builder;
   }
-  return { from, selectRows, upserts, eqFilters };
+  return {
+    from,
+    upserts,
+    eqFilters,
+    /** The "server side" contents of one table (defensive copies). */
+    rows: (table: string) => tables[table].map((r) => ({ ...r })),
+    /** Seed a table's rows (replaces the store) — the test's remote data. */
+    seed: (table: string, rows: Array<Record<string, unknown>>) => {
+      tables[table] = rows.map((r) => ({ ...r }));
+    },
+  };
 }
 
 describe("progress sync", () => {
@@ -441,19 +475,17 @@ describe("progress sync", () => {
     progress.resetPath("user-1", "p1");
 
     // Fake remote pull returns stale rows from device B (completedAt < reset_at).
-    sb.selectRows.push({
-      table: "progress",
-      rows: [
-        {
-          scope: "lesson",
-          path_id: "p1",
-          item_id: "lesson-1",
-          completed_at: new Date(1500).toISOString(),
-        },
-      ],
-    });
+    sb.seed("progress", [
+      {
+        user_id: "uuid-1",
+        scope: "lesson",
+        path_id: "p1",
+        item_id: "lesson-1",
+        completed_at: new Date(1500).toISOString(),
+      },
+    ]);
     // Remote progress_meta has no additional resets.
-    sb.selectRows.push({ table: "progress_meta", rows: [] });
+    sb.seed("progress_meta", []);
 
     // applyMerge writes the merged result directly to storage (no scheduleSync).
     const sync = createSync(sb as never, {
@@ -685,18 +717,16 @@ describe("progress sync", () => {
 
     // Pull side: remote path_id '' maps to no-path (not in lessonPaths).
     // Simulate the server echoing the pushed row back.
-    sb.selectRows.push({
-      table: "progress",
-      rows: [
-        {
-          scope: "lab",
-          path_id: "",
-          item_id: "lab-1",
-          completed_at: new Date(1000).toISOString(),
-        },
-      ],
-    });
-    sb.selectRows.push({ table: "progress_meta", rows: [] });
+    sb.seed("progress", [
+      {
+        user_id: "uuid-1",
+        scope: "lab",
+        path_id: "",
+        item_id: "lab-1",
+        completed_at: new Date(1000).toISOString(),
+      },
+    ]);
+    sb.seed("progress_meta", []);
 
     await sync.syncNow("user-1", "uuid-1");
     sync.destroy();
