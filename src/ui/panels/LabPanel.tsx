@@ -1,9 +1,11 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "zustand";
+import { t } from "../../i18n";
 import type { LabDoc } from "../../lab/schema";
 import { defaultStore } from "../state/topologyStore";
 import { LabFileButtons } from "./LabFileButtons";
+import { LabSamplePicker } from "./LabSamplePicker";
 
 const styles: Record<string, CSSProperties> = {
   box: {
@@ -31,10 +33,10 @@ const styles: Record<string, CSSProperties> = {
   banner: {
     margin: "0 0 8px",
     padding: "6px 10px",
-    background: "#12261a",
-    border: "1px solid #3fb950",
+    background: "var(--ok-bg)",
+    border: "1px solid var(--ok)",
     borderRadius: "var(--radius-sm)",
-    color: "#3fb950",
+    color: "var(--ok)",
     fontSize: "13px",
     fontWeight: 600,
   },
@@ -95,11 +97,11 @@ const styles: Record<string, CSSProperties> = {
   hint: {
     margin: "6px 0 0",
     padding: "4px 8px",
-    background: "#2a2416",
-    border: "1px solid #d29922",
+    background: "var(--warn-bg)",
+    border: "1px solid var(--warn)",
     borderRadius: "var(--radius-sm)",
     fontSize: "12px",
-    color: "#e3b341",
+    color: "var(--warn)",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
@@ -164,9 +166,8 @@ export function LabPanel() {
   if (!labDoc) {
     return (
       <div style={styles.box}>
-        <p style={styles.placeholder}>
-          No lab loaded. Import a lab JSON file to begin.
-        </p>
+        <p style={styles.placeholder}>{t("lab.run.empty")}</p>
+        <LabSamplePicker />
         <LabFileButtons getDoc={() => null} onImported={importDoc} />
       </div>
     );
@@ -182,7 +183,7 @@ export function LabPanel() {
       {meta.description && <p style={styles.description}>{meta.description}</p>}
       {allGreen && (
         <p style={styles.banner} role="status">
-          Lab passed
+          {t("lab.run.passed")}
         </p>
       )}
       <ol style={styles.list}>
@@ -197,8 +198,11 @@ export function LabPanel() {
             <li key={o.id} style={styles.row}>
               <div style={styles.rowHead}>
                 <span
-                  style={{ ...styles.mark, color: pass ? "#3fb950" : "#f85149" }}
-                  aria-label={pass ? "passed" : "not passed"}
+                  style={{
+                    ...styles.mark,
+                    color: pass ? "var(--ok)" : "var(--danger)",
+                  }}
+                  aria-label={pass ? t("lab.run.markPassed") : t("lab.run.markNotPassed")}
                 >
                   {pass ? "✓" : "✗"}
                 </span>
@@ -211,7 +215,7 @@ export function LabPanel() {
                     style={styles.hintButton}
                     onClick={() => setHintFor(hintFor === o.id ? null : o.id)}
                   >
-                    {hintFor === o.id ? "Hide hint" : "Hint"}
+                    {hintFor === o.id ? t("lab.run.hintHide") : t("lab.run.hintShow")}
                   </button>
                 )}
               </div>
@@ -234,19 +238,20 @@ export function LabPanel() {
           style={styles.button}
           onClick={() => void defaultStore.getState().refreshLab()}
         >
-          Re-check
+          {t("lab.run.recheck")}
         </button>
         <button
           type="button"
           style={styles.button}
           onClick={() => void defaultStore.getState().resetLab()}
         >
-          Reset lab
+          {t("lab.run.reset")}
         </button>
       </div>
+      <LabSamplePicker />
       <LabFileButtons getDoc={() => labDoc} onImported={importDoc} />
       <details style={styles.logs}>
-        <summary style={styles.logsSummary}>Lab engine log</summary>
+        <summary style={styles.logsSummary}>{t("lab.run.engineLog")}</summary>
         <pre style={styles.logsBox}>{labLogs.join("\n")}</pre>
       </details>
     </div>

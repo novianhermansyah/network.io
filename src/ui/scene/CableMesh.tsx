@@ -37,6 +37,7 @@ export function CableMesh({
     <group>
       <mesh>
         <tubeGeometry args={[curve, 24, 0.03, 8, false]} />
+        {/* Canvas-bound literals (three.js material): cable colors. */}
         <meshStandardMaterial
           color={preview ? "#8a93a0" : selected ? "#4f8ff7" : "#111111"}
         />

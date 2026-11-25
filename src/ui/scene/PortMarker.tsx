@@ -17,7 +17,10 @@ export interface PortInfo {
  */
 export type PortTint = "default" | "green" | "dim";
 
-/** Plate colors per tint (green/dim override the link-state colors). */
+/**
+ * Plate colors per tint (green/dim override the link-state colors).
+ * Canvas-bound literals — three.js materials need literal hex values.
+ */
 const PLATE_COLOR: Record<PortTint, { up: string; down: string }> = {
   default: { up: "#57a773", down: "#6d7683" },
   green: { up: "#7ce0a6", down: "#7ce0a6" },

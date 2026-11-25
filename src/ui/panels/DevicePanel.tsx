@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { useStore } from "zustand";
+import { t } from "../../i18n";
 import { defaultStore } from "../state/topologyStore";
 
 const styles: Record<string, CSSProperties> = {
@@ -87,7 +88,7 @@ export function DevicePanel() {
   } | null>(null);
 
   if (!selectedId) {
-    return <p style={styles.placeholder}>No device selected.</p>;
+    return <p style={styles.placeholder}>{t("device.none")}</p>;
   }
 
   const device = snapshot?.devices.find((d) => d.id === selectedId) ?? null;
@@ -106,7 +107,7 @@ export function DevicePanel() {
       .sendCli(selectedId, `ping ${ip}`);
     setPingResult({
       deviceId: selectedId,
-      text: result ? result.cliOutput : "Command failed (see the log panel).",
+      text: result ? result.cliOutput : t("device.pingFailed"),
     });
   }
 
@@ -117,15 +118,15 @@ export function DevicePanel() {
   return (
     <div>
       <div style={styles.row}>
-        <span style={styles.key}>ID</span>
+        <span style={styles.key}>{t("device.id")}</span>
         <span style={styles.value}>{selectedId}</span>
       </div>
       <div style={styles.row}>
-        <span style={styles.key}>Kind</span>
+        <span style={styles.key}>{t("device.kind")}</span>
         <span style={styles.value}>{kind ?? "unknown"}</span>
       </div>
       <div style={styles.row}>
-        <span style={styles.key}>Ports</span>
+        <span style={styles.key}>{t("device.ports")}</span>
         <span style={styles.value} />
       </div>
       {device ? (
@@ -140,7 +141,7 @@ export function DevicePanel() {
           ))}
         </ul>
       ) : (
-        <p style={styles.placeholder}>Ports pending engine snapshot.</p>
+        <p style={styles.placeholder}>{t("device.portsPending")}</p>
       )}
 
       <form style={styles.pingRow} onSubmit={runPing}>
@@ -148,19 +149,19 @@ export function DevicePanel() {
           style={styles.input}
           type="text"
           value={target}
-          placeholder="Ping target IP (e.g. 10.0.0.2)"
-          aria-label="Ping target IP"
+          placeholder={t("device.pingPlaceholder")}
+          aria-label={t("device.pingPlaceholder")}
           onChange={(e) => setTarget(e.target.value)}
         />
         <button type="submit" style={styles.button}>
-          Ping
+          {t("device.ping")}
         </button>
       </form>
       {shownResult !== null && <pre style={styles.result}>{shownResult}</pre>}
 
       <div style={{ ...styles.pingRow, marginTop: "12px" }}>
         <button type="button" style={styles.button} onClick={removeSelected}>
-          Remove device
+          {t("device.remove")}
         </button>
       </div>
     </div>

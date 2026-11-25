@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { useStore } from "zustand";
+import { t } from "../../i18n";
 import { defaultStore } from "../state/topologyStore";
 import { splitLines } from "./lineBuffer";
 import "@xterm/xterm/css/xterm.css";
@@ -139,7 +140,7 @@ export function CliConsole() {
       term.write(promptFor(promptsRef.current, selectedId));
       term.focus();
     } else {
-      term.write("Select a device to open its console.\r\n");
+      term.write(`${t("console.selectDevice")}\r\n`);
     }
   }, [selectedId]);
 

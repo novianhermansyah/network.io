@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "zustand";
+import { t } from "../../i18n";
 import { defaultStore } from "../state/topologyStore";
 
 /** How many trailing entries the panel keeps visible. */
@@ -50,7 +51,7 @@ export function LogPanel() {
   return (
     <div ref={boxRef} style={styles.box}>
       {entries.length === 0 ? (
-        <p style={styles.placeholder}>No engine log entries.</p>
+        <p style={styles.placeholder}>{t("log.empty")}</p>
       ) : (
         entries.map((line, i) => (
           <p key={logs.length - entries.length + i} style={styles.entry}>

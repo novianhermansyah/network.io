@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { t } from "../../i18n";
 import { LabValidationError, parseLab } from "../../lab/schema";
 import type { LabDoc } from "../../lab/schema";
 
@@ -23,10 +24,10 @@ const styles: Record<string, CSSProperties> = {
   errorBox: {
     margin: "8px 0 0",
     padding: "6px 8px",
-    background: "#2a1618",
-    border: "1px solid #f85149",
+    background: "var(--danger-bg)",
+    border: "1px solid var(--danger)",
     borderRadius: "var(--radius-sm)",
-    color: "#ffb0ac",
+    color: "var(--danger)",
     fontFamily: 'Consolas, "Courier New", monospace',
     fontSize: "11px",
     whiteSpace: "pre-wrap",
@@ -62,7 +63,7 @@ export function LabFileButtons({ getDoc, onImported }: LabFileButtonsProps) {
     try {
       const built = getDoc();
       if (!built) {
-        setErrors(["Nothing to export."]);
+        setErrors([t("lab.file.nothingToExport")]);
         return;
       }
       doc = parseLab(built);
@@ -92,7 +93,7 @@ export function LabFileButtons({ getDoc, onImported }: LabFileButtonsProps) {
         json = JSON.parse(text);
       } catch (err) {
         setErrors([
-          `Not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+          `${t("lab.file.notJson")} ${err instanceof Error ? err.message : String(err)}`,
         ]);
         return;
       }
@@ -108,14 +109,14 @@ export function LabFileButtons({ getDoc, onImported }: LabFileButtonsProps) {
     <div>
       <div style={styles.bar}>
         <button type="button" style={styles.button} onClick={exportLab}>
-          Export lab JSON
+          {t("lab.file.export")}
         </button>
         <button
           type="button"
           style={styles.button}
           onClick={() => inputRef.current?.click()}
         >
-          Import lab JSON
+          {t("lab.file.import")}
         </button>
         <input
           ref={inputRef}

@@ -15,6 +15,15 @@
   --text-dark: #0f1725;
   --radius-sm: 7px;
   --radius-md: 10px;
+  /* Semantic status colors (B1 on navy): checklist marks, pass banner,
+     hint box, validation errors. The `-bg` pairings are the subtle dark
+     tints behind those callouts. */
+  --ok: #34d399;
+  --ok-bg: #12261a;
+  --warn: #e3b341;
+  --warn-bg: #2a2416;
+  --danger: #f87171;
+  --danger-bg: #2a1618;
 }
 
 html,

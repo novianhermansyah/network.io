@@ -101,6 +101,7 @@ export function DeviceMesh({
         onClick={(e: ThreeEvent<MouseEvent>) => e.stopPropagation()}
       >
         <boxGeometry args={[CHASSIS.w, CHASSIS.h, CHASSIS.d]} />
+        {/* Canvas-bound literal (three.js material): chassis color. */}
         <meshStandardMaterial color={selected ? "#aab4c2" : "#7c8592"} />
       </mesh>
       {ports.map((p, i) => (
@@ -119,7 +120,7 @@ export function DeviceMesh({
       <Billboard position={[0, CHASSIS.h + 0.15, 0]}>
         <Text
           fontSize={0.18}
-          color="#c9d2dd"
+          color="#c9d2dd" // canvas-bound literal (drei Text): label color.
           anchorX="center"
           anchorY="bottom"
         >

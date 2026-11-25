@@ -24,6 +24,7 @@ export function FloorGrid({
         }}
       >
         <planeGeometry args={[120, 120]} />
+        {/* Canvas-bound literals (three.js): floor + grid colors. */}
         <meshBasicMaterial color="#12161b" />
       </mesh>
       <gridHelper args={[48, 48, 0x2f3742, 0x20262e]} />

@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { useStore } from "zustand";
 import type { SimSnapshot } from "../../core/snapshot";
 import type { EndpointRef } from "../../core/types";
+import { t } from "../../i18n";
 import { capturePredicate, suggestPaths } from "../../lab/capture";
 import type { LabCheck, LabDoc } from "../../lab/schema";
 import { defaultStore } from "../state/topologyStore";
@@ -93,8 +94,8 @@ const styles: Record<string, CSSProperties> = {
   },
   removeButton: {
     background: "transparent",
-    color: "#f85149",
-    border: "1px solid #f85149",
+    color: "var(--danger)",
+    border: "1px solid var(--danger)",
     borderRadius: "var(--radius-sm)",
     padding: "2px 8px",
     fontSize: "11px",
@@ -316,7 +317,7 @@ export function LabAuthorPanel() {
       ...rows,
       {
         id: makeId(),
-        title: formTitle || `Objective ${n}`,
+        title: formTitle || `${t("lab.author.defaultObjective")} ${n}`,
         text: formText,
         check,
       },
@@ -379,7 +380,7 @@ export function LabAuthorPanel() {
     <div style={styles.box}>
       <div>
         <label style={styles.label} htmlFor="lab-title">
-          Title
+          {t("lab.author.title")}
         </label>
         <input
           id="lab-title"
@@ -390,7 +391,7 @@ export function LabAuthorPanel() {
       </div>
       <div>
         <label style={styles.label} htmlFor="lab-description">
-          Description
+          {t("lab.author.description")}
         </label>
         <textarea
           id="lab-description"
@@ -401,9 +402,9 @@ export function LabAuthorPanel() {
       </div>
 
       <div style={styles.section}>
-        <p style={styles.label}>Objectives</p>
+        <p style={styles.label}>{t("lab.author.objectives")}</p>
         {rows.length === 0 && (
-          <p style={styles.hint}>No objectives yet — add one below.</p>
+          <p style={styles.hint}>{t("lab.author.noObjectives")}</p>
         )}
         {rows.map((r, i) => (
           <div key={r.id} style={styles.row}>
@@ -416,7 +417,7 @@ export function LabAuthorPanel() {
                 style={styles.removeButton}
                 onClick={() => setRows(rows.filter((row) => row.id !== r.id))}
               >
-                Remove
+                {t("lab.author.remove")}
               </button>
             </div>
             <p style={styles.text}>{r.text}</p>
@@ -426,10 +427,10 @@ export function LabAuthorPanel() {
       </div>
 
       <div style={{ ...styles.section, ...styles.formGrid }}>
-        <p style={styles.label}>New objective</p>
+        <p style={styles.label}>{t("lab.author.newObjective")}</p>
         <div>
           <label style={styles.label} htmlFor="obj-title">
-            Title
+            {t("lab.author.title")}
           </label>
           <input
             id="obj-title"
@@ -440,7 +441,7 @@ export function LabAuthorPanel() {
         </div>
         <div>
           <label style={styles.label} htmlFor="obj-text">
-            Instruction text
+            {t("lab.author.instructionText")}
           </label>
           <textarea
             id="obj-text"
@@ -451,7 +452,7 @@ export function LabAuthorPanel() {
         </div>
         <div>
           <label style={styles.label} htmlFor="obj-kind">
-            Check
+            {t("lab.author.check")}
           </label>
           <select
             id="obj-kind"
@@ -461,19 +462,19 @@ export function LabAuthorPanel() {
               setFormKind(e.target.value === "connectivity" ? "connectivity" : "predicate")
             }
           >
-            <option value="predicate">Config match (capture or manual)</option>
-            <option value="connectivity">Connectivity</option>
+            <option value="predicate">{t("lab.author.checkPredicate")}</option>
+            <option value="connectivity">{t("lab.author.checkConnectivity")}</option>
           </select>
         </div>
 
         {formKind === "predicate" ? (
           <>
             <p style={styles.hint}>
-              Device: {selectedId ?? "none selected (click a device in the scene)"}
+              {t("lab.author.deviceLabel")} {selectedId ?? t("lab.author.noDevice")}
             </p>
             <div>
               <label style={styles.label} htmlFor="obj-path">
-                Path
+                {t("lab.author.path")}
               </label>
               <div style={styles.inline}>
                 <input
@@ -485,11 +486,13 @@ export function LabAuthorPanel() {
                 <select
                   style={{ ...styles.input, maxWidth: "130px" }}
                   value=""
-                  aria-label="Suggested paths"
+                  aria-label={t("lab.author.suggestedPaths")}
                   onChange={(e) => setFormPath(e.target.value)}
                 >
                   <option value="">
-                    {suggestions.length > 0 ? "Suggested paths" : "No suggestions"}
+                    {suggestions.length > 0
+                      ? t("lab.author.suggestedPaths")
+                      : t("lab.author.noSuggestions")}
                   </option>
                   {suggestions.map((p) => (
                     <option key={p} value={p}>
@@ -502,7 +505,7 @@ export function LabAuthorPanel() {
             <div style={styles.inline}>
               <div style={{ flex: 1 }}>
                 <label style={styles.label} htmlFor="obj-op">
-                  Op
+                  {t("lab.author.op")}
                 </label>
                 <select
                   id="obj-op"
@@ -519,7 +522,7 @@ export function LabAuthorPanel() {
               </div>
               <div style={{ flex: 2 }}>
                 <label style={styles.label} htmlFor="obj-value">
-                  Value (JSON or text)
+                  {t("lab.author.value")}
                 </label>
                 <input
                   id="obj-value"
@@ -537,7 +540,7 @@ export function LabAuthorPanel() {
                 disabled={!selectedId || !formPath}
                 onClick={captureAndAdd}
               >
-                Capture from device &amp; add
+                {t("lab.author.captureAdd")}
               </button>
               <button
                 type="button"
@@ -545,7 +548,7 @@ export function LabAuthorPanel() {
                 disabled={manualCheck() === null}
                 onClick={addManual}
               >
-                Add objective
+                {t("lab.author.addObjective")}
               </button>
             </div>
           </>
@@ -554,7 +557,7 @@ export function LabAuthorPanel() {
             <div style={styles.inline}>
               <div style={{ flex: 1 }}>
                 <label style={styles.label} htmlFor="obj-from">
-                  From (device id)
+                  {t("lab.author.from")}
                 </label>
                 <input
                   id="obj-from"
@@ -565,7 +568,7 @@ export function LabAuthorPanel() {
               </div>
               <div style={{ flex: 1 }}>
                 <label style={styles.label} htmlFor="obj-to">
-                  To (device id)
+                  {t("lab.author.to")}
                 </label>
                 <input
                   id="obj-to"
@@ -582,7 +585,7 @@ export function LabAuthorPanel() {
                 disabled={manualCheck() === null}
                 onClick={addManual}
               >
-                Add objective
+                {t("lab.author.addObjective")}
               </button>
             </div>
           </>
@@ -591,12 +594,7 @@ export function LabAuthorPanel() {
 
       <div style={styles.section}>
         <LabFileButtons getDoc={buildDoc} onImported={(doc) => defaultStore.getState().loadLab(doc)} />
-        <p style={styles.hint}>
-          Export uses the current sandbox topology (devices, placement, and
-          links). Hints, initial config, and other imported fields (author,
-          difficulty, tags, ...) are kept on export; edit them in the JSON to
-          author them.
-        </p>
+        <p style={styles.hint}>{t("lab.author.exportHint")}</p>
       </div>
     </div>
   );
