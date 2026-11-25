@@ -16,6 +16,7 @@
  * seam (no DOM in the logic paths); the module-level exports are the pinned
  * surface, built over `globalThis.localStorage`.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   GUEST_KEY,
   type AccountKey,
@@ -44,6 +45,11 @@ export interface ProgressOptions {
   now?: () => number;
   /** Task 5's sync scheduler, called after every local write. Default no-op. */
   scheduleSync?: (accountKey: AccountKey) => void;
+  /**
+   * Task 5: called by `resetPath` so the sync layer can upsert
+   * `progress_meta.reset_at` immediately (cross-device guarantee).
+   */
+  onReset?: (accountKey: AccountKey, pathResets: Record<string, number>) => void;
 }
 
 /** The pinned per-account write-API the Learning Paths project consumes. */
@@ -209,6 +215,7 @@ export function createProgressService(
   // Resolve `Date.now` at call time (not captured), so clock stubs apply.
   const now = options.now ?? (() => Date.now());
   const scheduleSync = options.scheduleSync ?? (() => {});
+  const onReset = options.onReset ?? (() => {});
 
   const load = (accountKey: AccountKey): ProgressMap =>
     toProgressMap(readStore(storage)[accountKey]);
@@ -246,6 +253,7 @@ export function createProgressService(
       // The watermark: everything completed on this path before NOW is void.
       map.pathResets[pathId] = now();
       save(accountKey, map);
+      onReset(accountKey, map.pathResets);
     },
 
     importGuest(accountKey) {
@@ -299,3 +307,262 @@ export const importGuest = (accountKey: AccountKey): void =>
   defaultService.importGuest(accountKey);
 /** Shorthand for `loadProgress(GUEST_KEY)`. */
 export const getGuestMap = (): ProgressMap => defaultService.getGuestMap();
+
+// ---------------------------------------------------------------------------
+// Task 5: cloud sync (Supabase) — createSync + triggers
+// ---------------------------------------------------------------------------
+
+/** Debounce window for `scheduleSync` (pinned constant). */
+export const SYNC_DEBOUNCE_MS = 5000;
+
+/** The five-minute interval for the periodic sync while signed in. */
+const SYNC_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * Task 5 sync surface. `syncNow` pushes local completions + `pathResets`
+ * (as `progress_meta`) and pulls remote rows, merging via `unionMerge`.
+ * `scheduleSync` debounces; `destroy` tears down listeners and timers.
+ */
+export interface SyncController {
+  syncNow(accountKey: string, userId: string): Promise<void>;
+  scheduleSync(): void;
+  destroy(): void;
+}
+
+/** The seams `createSync` is built over (all test-injectable). */
+export interface SyncDeps {
+  loadProgress: (accountKey: AccountKey) => ProgressMap;
+  /** Write-back seam: persist merged result WITHOUT firing scheduleSync. */
+  applyMerge: (accountKey: AccountKey, merged: ProgressMap) => void;
+  now: () => number;
+}
+
+// ---------------------------------------------------------------------------
+// onGuestImportOffer — tiny event emitter for the Task 6 UI prompt
+// ---------------------------------------------------------------------------
+
+let guestImportCallbacks: Array<() => void> = [];
+let guestImportFiredThisSignIn = false;
+
+/**
+ * Register a callback fired ONCE per sign-in when the guest bucket is
+ * non-empty. Never auto-imports — the UI prompt lives in Task 6/7.
+ * Returns an unsubscribe function.
+ */
+export function onGuestImportOffer(cb: () => void): () => void {
+  guestImportCallbacks.push(cb);
+  return () => {
+    guestImportCallbacks = guestImportCallbacks.filter((c) => c !== cb);
+  };
+}
+
+/**
+ * Called by the auth-trigger wiring on sign-in. Fires the registered
+ * `onGuestImportOffer` callbacks at most once per sign-in when the guest
+ * bucket has entries. Never auto-imports — the UI prompt lives in Task 6/7.
+ */
+export function notifySignIn(): void {
+  if (guestImportFiredThisSignIn) return;
+  const guest = defaultService.getGuestMap();
+  const hasEntries =
+    Object.keys(guest.lessons).length > 0 || Object.keys(guest.labs).length > 0;
+  if (!hasEntries) return;
+  guestImportFiredThisSignIn = true;
+  for (const cb of guestImportCallbacks) cb();
+}
+
+/** Reset the per-sign-in latch (called on sign-out / auth state change). */
+export function resetGuestImportLatch(): void {
+  guestImportFiredThisSignIn = false;
+}
+
+// ---------------------------------------------------------------------------
+// upsertResetMeta — push pathResets to progress_meta
+// ---------------------------------------------------------------------------
+
+/**
+ * Upsert `progress_meta.reset_at` rows for the given `pathResets` map.
+ * Called by `resetPath`'s `onReset` hook when signed in (Review Focus 2's
+ * cross-device guarantee). Failures are swallowed with a console warning.
+ */
+export async function upsertResetMeta(
+  client: SupabaseClient,
+  userId: string,
+  pathResets: Record<string, number>,
+): Promise<void> {
+  const rows = Object.entries(pathResets).map(([pathId, t]) => ({
+    user_id: userId,
+    path_id: pathId,
+    reset_at: new Date(t).toISOString(),
+  }));
+  if (rows.length === 0) return;
+  try {
+    await client.from("progress_meta").upsert(rows);
+  } catch (err) {
+    console.warn("[progress] upsertResetMeta failed:", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// createSync — the sync controller
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a `SyncController` over the injected seams. `client === null` builds
+ * an inert controller (all methods no-op) — guest mode never touches the
+ * network. Failures are swallowed with `console.warn`; `syncNow` NEVER throws.
+ */
+export function createSync(
+  client: SupabaseClient | null,
+  deps: SyncDeps,
+): SyncController {
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let intervalTimer: ReturnType<typeof setInterval> | undefined;
+  let onlineHandler: (() => void) | undefined;
+  let destroyed = false;
+  let lastAccountKey: string | null = null;
+  let lastUserId: string | null = null;
+
+  /** Push local completions + pathResets; pull remote; merge; write back. */
+  async function doSync(accountKey: string, userId: string): Promise<void> {
+    if (!client || destroyed) return;
+    try {
+      const local = deps.loadProgress(accountKey);
+
+      // --- PUSH local completions (upsert, additive) ---
+      const progressRows: Array<Record<string, unknown>> = [];
+      for (const [id, t] of Object.entries(local.lessons)) {
+        progressRows.push({
+          user_id: userId,
+          scope: "lesson",
+          path_id: local.lessonPaths[id] ?? null,
+          item_id: id,
+          completed_at: new Date(t).toISOString(),
+        });
+      }
+      for (const [id, t] of Object.entries(local.labs)) {
+        progressRows.push({
+          user_id: userId,
+          scope: "lab",
+          path_id: local.lessonPaths[id] ?? null,
+          item_id: id,
+          completed_at: new Date(t).toISOString(),
+        });
+      }
+      if (progressRows.length > 0) {
+        await client.from("progress").upsert(progressRows);
+      }
+
+      // --- PUSH pathResets as progress_meta (upsert, additive) ---
+      await upsertResetMeta(client, userId, local.pathResets);
+
+      // --- PULL remote progress rows ---
+      const { data: remoteRows } = await client
+        .from("progress")
+        .select()
+        .eq("user_id", userId);
+
+      // --- PULL remote progress_meta rows ---
+      const { data: remoteMeta } = await client
+        .from("progress_meta")
+        .select()
+        .eq("user_id", userId);
+
+      // --- Build remote ProgressMap from rows ---
+      const remote: ProgressMap = {
+        lessons: {},
+        labs: {},
+        lessonPaths: {},
+        pathResets: {},
+      };
+      for (const row of (remoteRows ?? []) as Array<{
+        scope: string;
+        path_id: string | null;
+        item_id: string;
+        completed_at: string;
+      }>) {
+        const t = new Date(row.completed_at).getTime();
+        const bucket = row.scope === "lesson" ? remote.lessons : remote.labs;
+        bucket[row.item_id] = t;
+        if (row.path_id) remote.lessonPaths[row.item_id] = row.path_id;
+      }
+      for (const row of (remoteMeta ?? []) as Array<{
+        path_id: string;
+        reset_at: string;
+      }>) {
+        remote.pathResets[row.path_id] = new Date(row.reset_at).getTime();
+      }
+
+      // --- MERGE via unionMerge (resets = local ∪ remote watermarks) ---
+      const resets: Record<string, number> = {
+        ...remote.pathResets,
+        ...local.pathResets,
+      };
+      const merged = unionMerge(local, remote, resets);
+
+      // --- STORE result locally (no scheduleSync — avoids loop) ---
+      deps.applyMerge(accountKey, merged);
+    } catch (err) {
+      console.warn("[progress] sync failed:", err);
+    }
+  }
+
+  function cancelDebounce(): void {
+    if (debounceTimer !== undefined) {
+      clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+    }
+  }
+
+  // --- Trigger: window 'online' event ---
+  if (typeof window !== "undefined") {
+    onlineHandler = () => {
+      if (lastAccountKey && lastUserId) void doSync(lastAccountKey, lastUserId);
+    };
+    window.addEventListener("online", onlineHandler);
+  }
+
+  // --- Trigger: 5-min interval while "signed in" (armed on first syncNow) ---
+  // The interval is started lazily on first syncNow so it only runs for
+  // signed-in sessions; destroy() always tears it down.
+
+  return {
+    async syncNow(accountKey: string, userId: string): Promise<void> {
+      if (destroyed) return;
+      lastAccountKey = accountKey;
+      lastUserId = userId;
+      // Arm the periodic interval on first sync (signed-in session).
+      if (intervalTimer === undefined) {
+        intervalTimer = setInterval(() => {
+          if (lastAccountKey && lastUserId) {
+            void doSync(lastAccountKey, lastUserId);
+          }
+        }, SYNC_INTERVAL_MS);
+      }
+      await doSync(accountKey, userId);
+    },
+
+    scheduleSync(): void {
+      if (destroyed) return;
+      cancelDebounce();
+      debounceTimer = setTimeout(() => {
+        debounceTimer = undefined;
+        if (lastAccountKey && lastUserId) {
+          void doSync(lastAccountKey, lastUserId);
+        }
+      }, SYNC_DEBOUNCE_MS);
+    },
+
+    destroy(): void {
+      destroyed = true;
+      cancelDebounce();
+      if (intervalTimer !== undefined) {
+        clearInterval(intervalTimer);
+        intervalTimer = undefined;
+      }
+      if (onlineHandler && typeof window !== "undefined") {
+        window.removeEventListener("online", onlineHandler);
+      }
+    },
+  };
+}

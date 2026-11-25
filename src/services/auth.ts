@@ -39,10 +39,26 @@ export interface AuthService {
    * client the callback fires once with `null` and the unsubscribe is a no-op.
    */
   onAuthChange(cb: (u: AuthUser | null) => void): () => void;
+  /**
+   * Task 5: like `onAuthChange` but the payload includes the supabase
+   * `user.id` as `key` (needed for sync's `accountKey`). Additive — existing
+   * `onAuthChange` consumers are unaffected.
+   */
+  onAuthStateChange(
+    cb: (u: AuthUserWithKey | null) => void,
+  ): () => void;
+}
+
+/** A user as the sync layer sees them: the supabase `user.id` plus display info. */
+export interface AuthUserWithKey {
+  key: string;
+  name: string;
+  email: string;
 }
 
 /** The structural slice of a supabase user the mapping reads. */
 interface SupabaseUserLike {
+  id?: string | null;
   email?: string | null;
   user_metadata?: Record<string, unknown> | null;
 }
@@ -60,6 +76,17 @@ function mapUser(u: SupabaseUserLike | null): AuthUser | null {
     (typeof meta.name === "string" && meta.name) ||
     email;
   return { name, email };
+}
+
+/**
+ * Map a supabase user to `{ key, name, email }` where `key` is the
+ * supabase `user.id` — the `AccountKey` sync needs.
+ */
+function mapUserWithKey(u: SupabaseUserLike | null): AuthUserWithKey | null {
+  if (!u) return null;
+  const mapped = mapUser(u);
+  if (!mapped) return null;
+  return { key: u.id ?? "", ...mapped };
 }
 
 /** The redirect target for OAuth / recovery links: back to this app. */
@@ -137,6 +164,17 @@ export function createAuth(client: SupabaseClient | null): AuthService {
       });
       return () => data.subscription.unsubscribe();
     },
+
+    onAuthStateChange(cb) {
+      if (!client) {
+        cb(null);
+        return () => {};
+      }
+      const { data } = client.auth.onAuthStateChange((_event, session) => {
+        cb(mapUserWithKey(session?.user ?? null));
+      });
+      return () => data.subscription.unsubscribe();
+    },
   };
 }
 
@@ -165,3 +203,10 @@ export const signOut = (): Promise<void> => defaultAuth.signOut();
 /** Subscribe to auth-state changes; returns the unsubscribe function. */
 export const onAuthChange = (cb: (u: AuthUser | null) => void): (() => void) =>
   defaultAuth.onAuthChange(cb);
+/**
+ * Task 5: like `onAuthChange` but includes the supabase `user.id` as `key`
+ * (the `AccountKey` sync needs). Additive — existing consumers unaffected.
+ */
+export const onAuthStateChange = (
+  cb: (u: AuthUserWithKey | null) => void,
+): (() => void) => defaultAuth.onAuthStateChange(cb);

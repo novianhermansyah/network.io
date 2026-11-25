@@ -31,6 +31,14 @@ Known deviations from real IOS are documented in [docs/divergences.md](docs/dive
 - Lab authoring guide: [docs/lab-authoring.md](docs/lab-authoring.md)
 - P0+P1 implementation plan: [docs/superpowers/plans/2026-11-23-sandbox-engine-p0-p1.md](docs/superpowers/plans/2026-11-23-sandbox-engine-p0-p1.md)
 
+## Supabase (cloud progress sync)
+
+Progress is backed up to the user's account via Supabase. To set up:
+
+1. Create a Supabase project.
+2. Run [`supabase/schema.sql`](supabase/schema.sql) in the SQL editor (creates `progress` + `progress_meta` tables with RLS).
+3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env`.
+
 ## Next up
 
 Phase P3, per the design doc: OSPF, STP, and DHCP.

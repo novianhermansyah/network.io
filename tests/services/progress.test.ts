@@ -16,10 +16,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createProgressService,
+  createSync,
   unionMerge,
+  upsertResetMeta,
+  SYNC_DEBOUNCE_MS,
   type StorageLike,
 } from "../../src/services/progress";
 import * as api from "../../src/services/progress";
+import { createAuth } from "../../src/services/auth";
 import { GUEST_KEY, type ProgressMap } from "../../src/services/progressTypes";
 
 /** An in-memory `StorageLike` stand-in with peek access to the raw store. */
@@ -384,5 +388,261 @@ describe("progress", () => {
     });
     expect(api.getGuestMap()).toEqual(empty());
     expect(store.has("netpath-progress")).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sync tests (Task 5) — createSync with a fake Supabase client (no network).
+// ---------------------------------------------------------------------------
+
+/**
+ * A minimal Supabase-shaped fake: `from(table)` returns a thenable builder
+ * with `select`, `upsert`, `eq`. Each call's rows / result are recorded so
+ * tests can assert what was pushed and what the pull returns.
+ */
+function fakeSupabase() {
+  const selectRows: Array<{ table: string; rows: unknown[] }> = [];
+  const upserts: Array<{ table: string; rows: unknown[] }> = [];
+  const eqFilters: Array<{ table: string; col: string; val: unknown }> = [];
+  function from(table: string) {
+    const builder = {
+      select: () => builder,
+      upsert: (rows: unknown[]) => {
+        upserts.push({ table, rows });
+        return Promise.resolve({ error: null });
+      },
+      eq: (col: string, val: unknown) => {
+        eqFilters.push({ table, col, val });
+        return builder;
+      },
+      then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+        Promise.resolve(
+          selectRows.length > 0
+            ? { data: selectRows[selectRows.length - 1].rows, error: null }
+            : { data: [], error: null },
+        ).then(resolve, reject),
+    };
+    return builder;
+  }
+  return { from, selectRows, upserts, eqFilters };
+}
+
+describe("progress sync", () => {
+  it("stale_completions_do_not_resurrect_reset_path", async () => {
+    const { storage, store } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+    const progress = createProgressService({ storage, now: clock.now });
+
+    // Device A: complete then reset p1 at t=5000.
+    progress.recordCompletion("user-1", "lesson", "lesson-1", "p1");
+    clock.set(5000);
+    progress.resetPath("user-1", "p1");
+
+    // Fake remote pull returns stale rows from device B (completedAt < reset_at).
+    sb.selectRows.push({
+      table: "progress",
+      rows: [
+        {
+          scope: "lesson",
+          path_id: "p1",
+          item_id: "lesson-1",
+          completed_at: new Date(1500).toISOString(),
+        },
+      ],
+    });
+    // Remote progress_meta has no additional resets.
+    sb.selectRows.push({ table: "progress_meta", rows: [] });
+
+    // applyMerge writes the merged result directly to storage (no scheduleSync).
+    const sync = createSync(sb as never, {
+      loadProgress: progress.loadProgress,
+      applyMerge: (key, merged) => {
+        const raw = JSON.parse(storage.getItem("netpath-progress") ?? "{}");
+        raw[key] = { ...merged, _v: 1 };
+        storage.setItem("netpath-progress", JSON.stringify(raw));
+      },
+      now: clock.now,
+    });
+
+    await sync.syncNow("user-1", "uuid-1");
+    sync.destroy();
+
+    // The stale remote row (t=1500 < 5000) was excluded — the reset survives.
+    expect(progress.loadProgress("user-1").lessons).toEqual({});
+  });
+
+  it("sync_failure_keeps_local_progress", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const progress = createProgressService({ storage, now: clock.now });
+    progress.recordCompletion("user-1", "lesson", "lesson-1", "p1");
+
+    // A client whose every operation rejects.
+    const badClient = {
+      from: () => {
+        throw new Error("network down");
+      },
+    };
+    const sync = createSync(badClient as never, {
+      loadProgress: progress.loadProgress,
+      applyMerge: () => {},
+      now: clock.now,
+    });
+
+    // syncNow must NOT throw — it swallows failures and resolves.
+    await expect(sync.syncNow("user-1", "uuid-1")).resolves.toBeUndefined();
+    sync.destroy();
+
+    // Local progress is intact.
+    expect(progress.loadProgress("user-1").lessons).toEqual({ "lesson-1": 1000 });
+  });
+
+  it("signin_import_is_explicit_only", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+
+    // Use the module-level API over stubbed localStorage so notifySignIn
+    // (which reads defaultService.getGuestMap()) sees the same data.
+    vi.stubGlobal("localStorage", storage);
+    api.recordCompletion(GUEST_KEY, "lesson", "guest-lesson", "p1");
+
+    // A supabase-shaped fake with auth state listener support.
+    const authUnsub = vi.fn();
+    let authCb: ((event: string, session: unknown) => void) | null = null;
+    const authClient = {
+      auth: {
+        onAuthStateChange: vi.fn((cb: (event: string, session: unknown) => void) => {
+          authCb = cb;
+          return { data: { subscription: { unsubscribe: authUnsub } } };
+        }),
+      },
+      from: sb.from,
+    };
+    const auth = createAuth(authClient as never);
+
+    const sync = createSync(authClient as never, {
+      loadProgress: api.loadProgress,
+      applyMerge: () => {},
+      now: clock.now,
+    });
+
+    const importOffer = vi.fn();
+    const unsubOffer = api.onGuestImportOffer(importOffer);
+
+    // Wire auth state change → syncNow + guest-import offer (production wiring).
+    const unsubAuth = auth.onAuthStateChange((u) => {
+      if (u) {
+        void sync.syncNow(u.key, u.key);
+        api.notifySignIn();
+      }
+    });
+
+    // Simulate sign-in.
+    (authCb as unknown as (e: string, s: unknown) => void)("SIGNED_IN", {
+      user: { id: "uuid-1", email: "u@x.com", user_metadata: {} },
+    });
+
+    // The import offer fires because the guest bucket is non-empty.
+    expect(importOffer).toHaveBeenCalledTimes(1);
+
+    // The user's bucket is NOT auto-unioned — the guest data stays separate.
+    expect(api.loadProgress("uuid-1").lessons).toEqual({});
+
+    unsubAuth();
+    unsubOffer();
+    sync.destroy();
+  });
+
+  it("recordCompletion_triggers_debounced_sync", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+    const progress = createProgressService({ storage, now: clock.now });
+    vi.useFakeTimers();
+    const sync = createSync(sb as never, {
+      loadProgress: progress.loadProgress,
+      applyMerge: () => {},
+      now: clock.now,
+    });
+
+    // Establish lastAccountKey/lastUserId so the debounce callback has a target.
+    await sync.syncNow("user-1", "uuid-1");
+    const before = sb.upserts.length;
+
+    progress.recordCompletion("user-1", "lesson", "lesson-1", "p1");
+    sync.scheduleSync();
+
+    // Not yet fired at 4999ms.
+    vi.advanceTimersByTime(SYNC_DEBOUNCE_MS - 1);
+    expect(sb.upserts.length).toBe(before);
+
+    // Fires at 5000ms.
+    vi.advanceTimersByTime(1);
+    expect(sb.upserts.length).toBeGreaterThan(before);
+    sync.destroy();
+  });
+
+  it("online_event_triggers_sync", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+    const progress = createProgressService({ storage, now: clock.now });
+
+    // Stub window for the online-event listener.
+    const listeners: Record<string, Array<() => void>> = {};
+    const fakeWindow = {
+      addEventListener: (ev: string, fn: () => void) => {
+        (listeners[ev] ??= []).push(fn);
+      },
+      removeEventListener: (ev: string, fn: () => void) => {
+        listeners[ev] = (listeners[ev] ?? []).filter((f) => f !== fn);
+      },
+    };
+    vi.stubGlobal("window", fakeWindow);
+
+    const sync = createSync(sb as never, {
+      loadProgress: progress.loadProgress,
+      applyMerge: () => {},
+      now: clock.now,
+    });
+
+    // Record a completion and establish lastAccountKey/lastUserId via syncNow
+    // so the online handler has something to push.
+    progress.recordCompletion("user-1", "lesson", "lesson-1", "p1");
+    await sync.syncNow("user-1", "uuid-1");
+    const before = sb.upserts.length;
+
+    // Fire the 'online' event.
+    for (const fn of listeners["online"] ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+
+    // The online listener triggered a sync (more upserts than before).
+    expect(sb.upserts.length).toBeGreaterThan(before);
+    sync.destroy();
+  });
+
+  it("resetPath_upserts_progress_meta", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+    const progress = createProgressService({
+      storage,
+      now: clock.now,
+      onReset: (key, resets) => {
+        void upsertResetMeta(sb as never, "uuid-1", resets);
+      },
+    });
+
+    clock.set(5000);
+    progress.resetPath("user-1", "p1");
+
+    // The onReset hook fired and upserted to progress_meta.
+    const metaUpserts = sb.upserts.filter((u) => u.table === "progress_meta");
+    expect(metaUpserts.length).toBe(1);
+    expect(metaUpserts[0].rows).toEqual([
+      { user_id: "uuid-1", path_id: "p1", reset_at: new Date(5000).toISOString() },
+    ]);
   });
 });
