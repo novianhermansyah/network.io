@@ -312,7 +312,12 @@ function UserMenu() {
   };
 
   return (
-    <div data-slot="user-menu" style={styles.userMenu}>
+    <div
+      data-slot="user-menu"
+      role="group"
+      aria-label={t("auth.userMenu")}
+      style={styles.userMenu}
+    >
       {user !== null ? (
         <>
           <span style={styles.userName}>{user.name}</span>
