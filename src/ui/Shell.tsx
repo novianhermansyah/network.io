@@ -17,7 +17,7 @@ import { availableLangs, t, useLang, type TKey } from "../i18n";
 import { authAvailable, signOut } from "../services/auth";
 import { defaultStore } from "./state/topologyStore";
 import { Dashboard } from "./Dashboard";
-import { LoginScreen, setRememberedEntry } from "./LoginScreen";
+import { LoginScreen, PasswordRecovery, setRememberedEntry } from "./LoginScreen";
 import { viewStore, type View } from "./viewState";
 import { Scene } from "./scene/Scene";
 import { CliConsole } from "./panels/CliConsole";
@@ -464,6 +464,7 @@ function Workspace() {
 export function Shell() {
   const view = useStore(viewStore, (s) => s.view);
   const setView = useStore(viewStore, (s) => s.setView);
+  const recoveryMode = useStore(viewStore, (s) => s.recoveryMode);
   // Subscribe to the active language so every `t()` below re-evaluates on switch.
   useStore(useLang, (s) => s.lang);
   const workspaceVisible = view === "labs" || view === "sandbox";
@@ -505,9 +506,12 @@ export function Shell() {
       </header>
 
       <main style={styles.main}>
-        {view === "welcome" && <LoginScreen />}
-        {view === "home" && <Dashboard />}
-        {view === "paths" && (
+        {/* Password-recovery overlay: shown after the emailed recovery link
+            signs the user into a recovery session (PASSWORD_RECOVERY). */}
+        {recoveryMode && <PasswordRecovery />}
+        {!recoveryMode && view === "welcome" && <LoginScreen />}
+        {!recoveryMode && view === "home" && <Dashboard />}
+        {!recoveryMode && view === "paths" && (
           <Placeholder title={t("shell.learningPaths")} note={t("shell.comingSoon")} />
         )}
         {/* The workspace stays mounted once the user reaches it, so the
@@ -515,9 +519,9 @@ export function Shell() {
         <div
           style={{
             ...styles.workspace,
-            display: workspaceVisible ? "flex" : "none",
+            display: workspaceVisible && !recoveryMode ? "flex" : "none",
           }}
-          aria-hidden={workspaceVisible ? undefined : true}
+          aria-hidden={workspaceVisible && !recoveryMode ? undefined : true}
         >
           <Workspace />
         </div>

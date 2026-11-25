@@ -26,6 +26,13 @@ export interface ViewState {
   /** The signed-in user, or null for a guest. */
   user: User | null;
   setUser(u: User | null): void;
+  /**
+   * True while the password-recovery "set new password" panel is showing
+   * (Supabase's `PASSWORD_RECOVERY` event arms it; a successful update clears
+   * it). Additive — overlays the active view until cleared.
+   */
+  recoveryMode: boolean;
+  setRecoveryMode(v: boolean): void;
 }
 
 /** A zustand store holding the app-level view state and its actions. */
@@ -57,6 +64,8 @@ export function createViewStateStore(
     acknowledgeGuest: () => set({ guestAck: true }),
     user,
     setUser: (u) => set({ user: u }),
+    recoveryMode: false,
+    setRecoveryMode: (v) => set({ recoveryMode: v }),
   }));
 }
 

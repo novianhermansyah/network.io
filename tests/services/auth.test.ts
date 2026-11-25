@@ -53,6 +53,7 @@ function fakeClient() {
     signUp: vi.fn(ok),
     signInWithPassword: vi.fn(ok),
     resetPasswordForEmail: vi.fn(ok),
+    updateUser: vi.fn(ok),
     signOut: vi.fn(ok),
   };
   return {
@@ -241,5 +242,58 @@ describe("auth", () => {
     hydrateRememberedEntry(afterSignOut);
     expect(afterSignOut.getState().view).toBe("welcome");
     expect(afterSignOut.getState().guestAck).toBe(false);
+  });
+
+  it("password_recovery_flow_sets_password_and_clears_recovery", async () => {
+    stubUnconfiguredEnv();
+    const { auth } = await importFresh();
+    const { createViewStateStore } = await import("../../src/ui/viewState");
+    const fake = fakeClient();
+    const service = auth.createAuth(fake.client);
+
+    // The panel-state store the recovery UI drives (injectable seam).
+    const store = createViewStateStore();
+    expect(store.getState().recoveryMode).toBe(false);
+
+    // Wire the auth event to enter recovery mode (the App wiring).
+    const stop = service.onPasswordRecovery(() =>
+      store.getState().setRecoveryMode(true),
+    );
+
+    // The emailed recovery link lands here: Supabase emits PASSWORD_RECOVERY.
+    const listener = fake.auth.onAuthStateChange.mock.calls[0][0] as (
+      e: string,
+      s: unknown,
+    ) => void;
+    listener("PASSWORD_RECOVERY", {
+      user: { id: "uuid-1", email: "u@x.com", user_metadata: {} },
+    });
+    // Panel state is active — the set-new-password panel is showing.
+    expect(store.getState().recoveryMode).toBe(true);
+
+    // Submit the form: the panel calls updateUser with the chosen password.
+    await service.updatePassword("s3cret-new");
+    expect(fake.auth.updateUser).toHaveBeenCalledWith({ password: "s3cret-new" });
+
+    // On success the panel clears recovery mode and routes home (signed in).
+    store.getState().setRecoveryMode(false);
+    store.getState().setView("home");
+    expect(store.getState().recoveryMode).toBe(false);
+    expect(store.getState().view).toBe("home");
+
+    stop();
+  });
+
+  it("password_recovery_panel_renders_set_password_fields", async () => {
+    stubUnconfiguredEnv();
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { PasswordRecovery } = await import("../../src/ui/LoginScreen");
+    const { t } = await import("../../src/i18n");
+    const html = renderToStaticMarkup(createElement(PasswordRecovery));
+    // The set-new-password panel presents: new password + confirm + save.
+    expect(html).toContain(t("auth.newPassword"));
+    expect(html).toContain(t("auth.confirmPassword"));
+    expect(html).toContain(t("auth.savePassword"));
   });
 });

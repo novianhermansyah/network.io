@@ -15,7 +15,7 @@
  */
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { t } from "../i18n";
-import { authAvailable, resetPassword, signInEmail, signInWithGoogle, signUpEmail } from "../services/auth";
+import { authAvailable, resetPassword, signInEmail, signInWithGoogle, signUpEmail, updatePassword } from "../services/auth";
 import { viewStore, type ViewStateStore } from "./viewState";
 
 /**
@@ -227,6 +227,29 @@ const styles: Record<string, CSSProperties> = {
 const BADGE_KEYS = ["auth.badgeLabs", "auth.badgePaths", "auth.badgeFeedback"] as const;
 
 /**
+ * The B1 left branding panel (logo, tagline, badges) shared by the welcome
+ * screen and the set-new-password panel — visual only, no auth UI.
+ */
+function BrandPanel() {
+  return (
+    <div style={styles.brand}>
+      <div style={styles.brandGlow} />
+      <div style={styles.logo}>⬡ Network.io</div>
+      <div style={styles.brandFoot}>
+        <div style={styles.tagline}>{t("auth.tagline")}</div>
+        <div style={styles.badges}>
+          {BADGE_KEYS.map((key) => (
+            <span key={key} style={styles.badge}>
+              {t(key)}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The welcome/login screen. Reads the view store directly (its handlers only
  * touch the pinned `acknowledgeGuest` / `setView` actions); the shell's
  * language subscription re-renders it on switch.
@@ -294,20 +317,7 @@ export function LoginScreen() {
     <div style={styles.root}>
       <div style={styles.card}>
         {/* Left brand panel (visual spec B1) — branding only, no auth UI. */}
-        <div style={styles.brand}>
-          <div style={styles.brandGlow} />
-          <div style={styles.logo}>⬡ Network.io</div>
-          <div style={styles.brandFoot}>
-            <div style={styles.tagline}>{t("auth.tagline")}</div>
-            <div style={styles.badges}>
-              {BADGE_KEYS.map((key) => (
-                <span key={key} style={styles.badge}>
-                  {t(key)}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
+        <BrandPanel />
 
         {/* Right form panel. */}
         <div style={styles.form}>
@@ -377,6 +387,76 @@ export function LoginScreen() {
               </button>
             </>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The set-new-password panel shown while `viewStore.recoveryMode` is active —
+ * i.e. after Supabase emits `PASSWORD_RECOVERY` (the emailed recovery link
+ * signs the user into a recovery session). Presents password + confirm fields;
+ * on submit it calls `updatePassword` and, on success, clears recovery mode and
+ * routes to the dashboard (the user is signed in).
+ */
+export function PasswordRecovery() {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!password) {
+      setError(t("auth.passwordRequired"));
+      return;
+    }
+    if (password !== confirm) {
+      setError(t("auth.passwordMismatch"));
+      return;
+    }
+    try {
+      await updatePassword(password);
+      // Recovery complete: clear the overlay and land on the dashboard.
+      viewStore.getState().setRecoveryMode(false);
+      viewStore.getState().setView("home");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("auth.error"));
+    }
+  };
+
+  return (
+    <div style={styles.root}>
+      <div style={styles.card}>
+        <BrandPanel />
+        <div style={styles.form}>
+          <form onSubmit={onSubmit} aria-label={t("auth.newPassword")}>
+            <h1 style={styles.title}>{t("auth.newPassword")}</h1>
+            <p style={styles.notice}>{t("auth.newPasswordHint")}</p>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={t("auth.newPassword")}
+              aria-label={t("auth.newPassword")}
+              autoComplete="new-password"
+              style={styles.input}
+            />
+            <input
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder={t("auth.confirmPassword")}
+              aria-label={t("auth.confirmPassword")}
+              autoComplete="new-password"
+              style={styles.input}
+            />
+            <button type="submit" style={styles.primaryButton}>
+              {t("auth.savePassword")}
+            </button>
+            {error !== null && <div style={styles.error}>{error}</div>}
+          </form>
         </div>
       </div>
     </div>

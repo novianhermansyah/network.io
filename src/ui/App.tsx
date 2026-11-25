@@ -6,7 +6,7 @@
  * matter which view the user is on.
  */
 import { useEffect } from "react";
-import { onAuthChange } from "../services/auth";
+import { onAuthChange, onPasswordRecovery } from "../services/auth";
 import { initSyncWiring } from "../services/progress";
 import { defaultStore } from "./state/topologyStore";
 import {
@@ -85,6 +85,19 @@ function useAuthHydration(): void {
 }
 
 /**
+ * Arm the password-recovery panel when Supabase emits `PASSWORD_RECOVERY` —
+ * the emailed recovery link signs the user into a recovery session. The panel
+ * (`Shell` renders it while `recoveryMode` is active) then collects the new
+ * password via `updatePassword`.
+ */
+function usePasswordRecovery(): void {
+  useEffect(
+    () => onPasswordRecovery(() => viewStore.getState().setRecoveryMode(true)),
+    [],
+  );
+}
+
+/**
  * Bootstrap the progress-sync wiring (Task 5): sign-in triggers, debounced
  * scheduler, and reset-meta upserts. Disposed on unmount.
  */
@@ -95,6 +108,7 @@ function useSyncWiring(): void {
 export default function App() {
   useAutoAdvance();
   useAuthHydration();
+  usePasswordRecovery();
   useSyncWiring();
   return <Shell />;
 }

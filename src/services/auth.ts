@@ -31,6 +31,11 @@ export interface AuthService {
   signInEmail(email: string, password: string): Promise<void>;
   /** Send the Supabase password-recovery email. */
   resetPassword(email: string): Promise<void>;
+  /**
+   * Set a new password on the signed-in account (the recovery session).
+   * Rejects when unconfigured or supabase returns an error.
+   */
+  updatePassword(password: string): Promise<void>;
   /** Sign out. A successful no-op when nothing is configured. */
   signOut(): Promise<void>;
   /**
@@ -47,6 +52,13 @@ export interface AuthService {
   onAuthStateChange(
     cb: (u: AuthUserWithKey | null) => void,
   ): () => void;
+  /**
+   * Subscribe to Supabase's `PASSWORD_RECOVERY` event — fired when the emailed
+   * recovery link signs the user into a recovery session. The callback runs
+   * when the app should present the set-new-password panel; the returned
+   * function unsubscribes. Additive — existing consumers are unaffected.
+   */
+  onPasswordRecovery(cb: () => void): () => void;
 }
 
 /** A user as the sync layer sees them: the supabase `user.id` plus display info. */
@@ -147,6 +159,13 @@ export function createAuth(client: SupabaseClient | null): AuthService {
         });
     },
 
+    updatePassword(password) {
+      if (!client) return unavailable();
+      return client.auth.updateUser({ password }).then(({ error }) => {
+        throwIfError(error);
+      });
+    },
+
     signOut() {
       if (!client) return Promise.resolve();
       return client.auth.signOut().then(({ error }) => {
@@ -175,6 +194,14 @@ export function createAuth(client: SupabaseClient | null): AuthService {
       });
       return () => data.subscription.unsubscribe();
     },
+
+    onPasswordRecovery(cb) {
+      if (!client) return () => {};
+      const { data } = client.auth.onAuthStateChange((event, _session) => {
+        if (event === "PASSWORD_RECOVERY") cb();
+      });
+      return () => data.subscription.unsubscribe();
+    },
   };
 }
 
@@ -198,6 +225,9 @@ export const signInEmail = (email: string, password: string): Promise<void> =>
 /** Send the Supabase password-recovery email. Rejects when unconfigured. */
 export const resetPassword = (email: string): Promise<void> =>
   defaultAuth.resetPassword(email);
+/** Set a new password on the signed-in (recovery) account. */
+export const updatePassword = (password: string): Promise<void> =>
+  defaultAuth.updatePassword(password);
 /** Sign out. A successful no-op when unconfigured. */
 export const signOut = (): Promise<void> => defaultAuth.signOut();
 /** Subscribe to auth-state changes; returns the unsubscribe function. */
@@ -210,3 +240,11 @@ export const onAuthChange = (cb: (u: AuthUser | null) => void): (() => void) =>
 export const onAuthStateChange = (
   cb: (u: AuthUserWithKey | null) => void,
 ): (() => void) => defaultAuth.onAuthStateChange(cb);
+/**
+ * Subscribe to Supabase's `PASSWORD_RECOVERY` event (the emailed recovery link
+ * signs the user into a recovery session). The callback runs when the app
+ * should present the set-new-password panel. Additive — existing consumers
+ * unaffected.
+ */
+export const onPasswordRecovery = (cb: () => void): (() => void) =>
+  defaultAuth.onPasswordRecovery(cb);
