@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { en, resolveInitialLang, t, useLang } from "../../src/i18n/index";
+import {
+  dictionaries,
+  en,
+  resolveInitialLang,
+  t,
+  useLang,
+} from "../../src/i18n/index";
 
 /**
  * A minimal localStorage stand-in. Bracket access (`storage['netlang']`)
@@ -65,5 +71,20 @@ describe("i18n", () => {
 
     useLang.getState().setLang("en");
     expect(storage["netlang"]).toBe("en");
+  });
+
+  it("useLang is a hook-callable store and dictionaries is exported", () => {
+    // `create()`-bound store: callable as a hook (both `useLang()` and
+    // `useLang(sel)`) AND carries the store API. The old vanilla store was a
+    // plain object (`typeof === 'object'`) that TypeErrored on `useLang()`.
+    expect(typeof useLang).toBe("function");
+    expect(typeof useLang.getState).toBe("function");
+    expect(typeof useLang.getState().setLang).toBe("function");
+    expect(typeof useLang.getState().lang).toBe("string");
+
+    // `dictionaries` is importable (Learning Paths contract surface) and `en`
+    // is registered — the entry the picker lists and `t` falls back to.
+    expect(dictionaries["en"]).toBe(en);
+    expect(Object.keys(dictionaries)).toContain("en");
   });
 });

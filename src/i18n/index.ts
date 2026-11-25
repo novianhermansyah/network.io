@@ -7,7 +7,7 @@
  * Deliberately minimal (YAGNI): plain dot-namespaced keys, no ICU plurals and
  * no interpolation engine. `t()` returns whole strings; callers compose.
  */
-import { createStore } from "zustand/vanilla";
+import { create, type UseBoundStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 
 /**
@@ -44,10 +44,12 @@ export type TKey = keyof typeof en;
 
 /**
  * The available language dictionaries, keyed by language code. `en` ships
- * now; the Learning Paths project registers `id` here and it appears in the
- * picker automatically (the picker lists `Object.keys(dictionaries)`).
+ * now; the Learning Paths project registers `id` here (mutate this object or
+ * extend its literal) and it appears in the picker automatically (the picker
+ * lists `Object.keys(dictionaries)`). Exported as part of the Learning Paths
+ * contract surface alongside `t` / `TKey` / `useLang`.
  */
-const dictionaries: Record<string, Record<string, string>> = { en };
+export const dictionaries: Record<string, Record<string, string>> = { en };
 
 /** The language codes the picker offers. */
 export function availableLangs(): string[] {
@@ -62,8 +64,12 @@ export interface LangState {
   setLang(l: string): void;
 }
 
-/** A zustand store holding the active language and its setter. */
-export type LangStore = StoreApi<LangState>;
+/**
+ * A hook-callable zustand store: the result of `create()` works BOTH as a React
+ * hook (`useLang()` / `useLang(sel)`) and as a plain store
+ * (`useStore(useLang, sel)` / `useLang.getState()`).
+ */
+export type LangStore = UseBoundStore<StoreApi<LangState>>;
 
 /** The external inputs that decide the starting language. */
 export interface LangSources {
@@ -145,10 +151,12 @@ function storeLang(l: string): void {
 
 /**
  * Create a language store. `init` optionally forces the starting language;
- * otherwise it resolves from the environment via `resolveInitialLang`.
+ * otherwise it resolves from the environment via `resolveInitialLang`. Built
+ * with zustand `create()` so the result works BOTH as a React hook and as a
+ * store (see `LangStore`).
  */
 export function createLangStore(init?: string): LangStore {
-  return createStore<LangState>()((set) => ({
+  return create<LangState>()((set) => ({
     lang: init ?? resolveInitialLang(readSources()),
     setLang: (l) => {
       storeLang(l);
@@ -158,9 +166,10 @@ export function createLangStore(init?: string): LangStore {
 }
 
 /**
- * The app-wide language store (a vanilla zustand slice — bind with
- * `useStore(useLang, selector)`; read/write outside React via `getState()`).
- * Starts resolved from the URL / storage / navigator / `"en"`.
+ * The app-wide language store. A zustand `create()` binding: call it as a hook
+ * (`useLang()` or `useLang(sel)`) in components, or use the store API directly
+ * (`useStore(useLang, sel)` / `useLang.getState()`). Starts resolved from the
+ * URL / storage / navigator / `"en"`.
  */
 export const useLang: LangStore = createLangStore();
 
