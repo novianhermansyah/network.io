@@ -173,6 +173,10 @@ Why this shape: every existing option fails one hard requirement. Packet Tracer 
 - React + @react-three/fiber instead of vanilla Three.js (contributor familiarity).
 - 3D-first workspace — no separate 2D logical editor in v1.
 - Lab sharing = file export/import; no server, no accounts.
+
+## 11. Amendments
+
+- **2026-11-25 (owner-authorized): accounts + optional cloud sync are ALLOWED.** The owner explicitly requested a login form (Sign in with Google, email/password, forgot password) and chose the hybrid progress model ("kek Steam": experience runs locally/offline, progress saved locally and backed up to the account). This supersedes the §3 non-goal "No accounts, cloud sync, or any server component" and the §10 call "no server, no accounts" for the optional auth/sync layer ONLY. The core guarantee is restated: **the sim, labs, and sandbox remain fully usable without any account or network** (guest mode; Supabase config absent = auth hidden). Provider: Supabase (free tier, open-source, self-hostable later) — first and only external service; see `2026-11-25-app-shell-auth-design.md`.
 - Connectivity checks are ICMP-only in v1; the schema reserves `tcp`/`udp` but validation rejects them until a transport model ships (P3+). No simulated sockets/transport in v1.
 - All objective checks match structured device state (config tree / runtime state), never CLI output text; authoring uses a "capture from device" action; `output-regex` checks are not in `netlab/1`.
 - Lab files carry grid-snapped 3D placement + power state; `topology.links` is initial cabling and may be empty, so labs can grade physical cabling via ordinary connectivity checks.

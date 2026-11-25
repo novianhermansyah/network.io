@@ -1,0 +1,71 @@
+<h2>Split Layout — versi dark mode</h2>
+<p class="subtitle">Tetap layout B (panel branding kiri + form kanan), tapi gelap. Dua nuansa: yang biru-dalam (nempel ke warna brand) dan yang netral abu (lebih kalem). Klik yang paling sreg.</p>
+
+<div class="cards">
+  <div class="card" data-choice="split-dark-navy" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:0; overflow:hidden;">
+      <div style="display:flex; min-height:230px;">
+        <div style="flex:1.1; background:linear-gradient(160deg,#0b1c3d,#123a76 55%,#1d65c9); padding:20px 16px; display:flex; flex-direction:column; justify-content:space-between; position:relative; overflow:hidden;">
+          <div style="position:absolute; inset:0; background-image:radial-gradient(circle at 80% 20%, rgba(96,165,250,0.35), transparent 45%);"></div>
+          <div style="position:relative; color:#fff; font-weight:800; font-size:13px;">⬡ Network.io</div>
+          <div style="position:relative;">
+            <div style="color:#e0edff; font-size:11px; font-weight:700; line-height:1.5;">Learn networking<br/>the hands-on way.</div>
+            <div style="color:#a9c6ef; font-size:8.5px; margin-top:6px;">3D labs · CCNA paths · Instant feedback</div>
+          </div>
+        </div>
+        <div style="flex:1; background:#0f1725; padding:18px 14px;">
+          <div style="color:#f1f5f9; font-size:11px; font-weight:800; margin-bottom:10px;">Sign in</div>
+          <div style="background:#1a2436; border:1px solid #2b3a52; color:#7c8ba3; font-size:9.5px; border-radius:7px; padding:6px 8px; margin-bottom:6px;">Email</div>
+          <div style="background:#1a2436; border:1px solid #2b3a52; color:#7c8ba3; font-size:9.5px; border-radius:7px; padding:6px 8px; margin-bottom:9px;">Password</div>
+          <div style="background:#2563eb; color:#fff; font-size:9.5px; font-weight:700; border-radius:7px; padding:7px 8px; text-align:center;">Continue</div>
+          <div style="background:#1a2436; border:1px solid #2b3a52; color:#dbe4f0; font-size:9px; font-weight:600; border-radius:7px; padding:7px 8px; text-align:center; margin-top:6px;">G&nbsp; Sign in with Google</div>
+          <div style="display:flex; justify-content:space-between; margin-top:8px;">
+            <div style="color:#60a5fa; font-size:8.5px;">Forgot password?</div>
+            <div style="color:#7c8ba3; font-size:8.5px;">Guest mode</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B1 — Navy Dark</h3>
+      <p>Panel biru-dalam dengan cahaya lembut, form gelap kebiruan. Nempel ke identitas brand, paling "hidup".</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="split-dark-slate" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:0; overflow:hidden;">
+      <div style="display:flex; min-height:230px;">
+        <div style="flex:1.1; background:linear-gradient(160deg,#111318,#1b1e26 60%,#232733); padding:20px 16px; display:flex; flex-direction:column; justify-content:space-between; border-right:1px solid #2a2e39;">
+          <div style="color:#f4f6fa; font-weight:800; font-size:13px;">⬡ Network.io</div>
+          <div>
+            <div style="color:#e6e9ef; font-size:11px; font-weight:700; line-height:1.5;">Learn networking<br/>the hands-on way.</div>
+            <div style="display:flex; gap:5px; margin-top:8px;">
+              <div style="background:#2a2f3c; color:#aab4c5; font-size:7.5px; border-radius:99px; padding:3px 7px;">3D labs</div>
+              <div style="background:#2a2f3c; color:#aab4c5; font-size:7.5px; border-radius:99px; padding:3px 7px;">CCNA paths</div>
+              <div style="background:#2a2f3c; color:#aab4c5; font-size:7.5px; border-radius:99px; padding:3px 7px;">Free</div>
+            </div>
+          </div>
+        </div>
+        <div style="flex:1; background:#16181e; padding:18px 14px;">
+          <div style="color:#f4f6fa; font-size:11px; font-weight:800; margin-bottom:10px;">Sign in</div>
+          <div style="background:#1f222b; border:1px solid #323643; color:#79818f; font-size:9.5px; border-radius:7px; padding:6px 8px; margin-bottom:6px;">Email</div>
+          <div style="background:#1f222b; border:1px solid #323643; color:#79818f; font-size:9.5px; border-radius:7px; padding:6px 8px; margin-bottom:9px;">Password</div>
+          <div style="background:#f4f6fa; color:#16181e; font-size:9.5px; font-weight:800; border-radius:7px; padding:7px 8px; text-align:center;">Continue</div>
+          <div style="background:#1f222b; border:1px solid #323643; color:#e2e6ee; font-size:9px; font-weight:600; border-radius:7px; padding:7px 8px; text-align:center; margin-top:6px;">G&nbsp; Sign in with Google</div>
+          <div style="display:flex; justify-content:space-between; margin-top:8px;">
+            <div style="color:#f4f6fa; font-size:8.5px; text-decoration:underline;">Forgot password?</div>
+            <div style="color:#79818f; font-size:8.5px;">Guest mode</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B2 — Slate Dark</h3>
+      <p>Netral abu gelap, tombol utama putih kontras, sedikit pill badge di panel. Kalem, fokus ke konten — ala Linear/Notion.</p>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:18px;">
+  <p class="subtitle">Dua-duanya tetap B (split). Setelah ini kita lanjut ke susunan halaman utama (navbar, beranda, learning path) dengan gaya yang kamu pilih.</p>
+</div>
