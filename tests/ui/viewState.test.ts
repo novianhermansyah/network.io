@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createViewStateStore,
   initialView,
 } from "../../src/ui/viewState";
 
 describe("viewState", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
   it("setView switches the active view", () => {
     const store = createViewStateStore();
     store.getState().setView("sandbox");
@@ -42,5 +47,25 @@ describe("viewState", () => {
       user: { name: "Andi", email: "andi@example.com" },
     });
     expect(signedIn.getState().view).toBe("home");
+  });
+
+  it("sign-out clears recovery mode", async () => {
+    // Hermetic graph (same pattern as the auth tests): no Supabase config,
+    // so the remote `signOut()` is a successful no-op and nothing fetches.
+    vi.stubEnv("VITE_SUPABASE_URL", "");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "");
+    vi.resetModules();
+    const { handleSignOut } = await import("../../src/ui/Shell");
+    const { viewStore } = await import("../../src/ui/viewState");
+
+    // Mid-recovery: the set-password overlay is armed (PASSWORD_RECOVERY).
+    viewStore.getState().setRecoveryMode(true);
+
+    // The user menu's sign-out handler runs (remote call is fire-and-forget).
+    handleSignOut();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The overlay must not outlive the session (stuck-overlay regression).
+    expect(viewStore.getState().recoveryMode).toBe(false);
   });
 });

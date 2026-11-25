@@ -19,9 +19,19 @@ export const en = {
   "nav.paths": "Paths",
   "nav.labs": "Labs",
   "nav.sandbox": "Sandbox",
+  "nav.home": "Network.io home",
+  "nav.main": "Main navigation",
 
   "shell.comingSoon": "Coming soon.",
   "shell.learningPaths": "Learning Paths",
+  "shell.language": "Language",
+  "shell.topologyCanvas": "Topology canvas",
+  "shell.panels": "Panels",
+  "shell.panelTabs": "Panel tabs",
+  "shell.deviceInspector": "Device inspector",
+  "shell.cliConsole": "CLI console",
+  "shell.engineLog": "Engine log",
+  "shell.lab": "Lab",
 
   "home.greeting": "Welcome back,",
   "home.welcome": "Welcome",
@@ -110,7 +120,6 @@ export const en = {
   "lab.author.to": "To (device id)",
   "lab.author.deviceLabel": "Device:",
   "lab.author.noDevice": "none selected (click a device in the scene)",
-  "lab.author.defaultObjective": "Objective",
   "lab.author.exportHint":
     "Export uses the current sandbox topology (devices, placement, and links). Hints, initial config, and other imported fields (author, difficulty, tags, ...) are kept on export; edit them in the JSON to author them.",
 

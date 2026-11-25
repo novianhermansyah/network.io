@@ -317,7 +317,9 @@ export function LabAuthorPanel() {
       ...rows,
       {
         id: makeId(),
-        title: formTitle || `${t("lab.author.defaultObjective")} ${n}`,
+        // The default title lands in EXPORTED lab JSON (data), so it is a
+        // fixed English literal — never `t()` — and must not localize.
+        title: formTitle || `Objective ${n}`,
         text: formText,
         check,
       },

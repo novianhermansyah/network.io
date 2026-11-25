@@ -278,7 +278,7 @@ function LanguagePicker() {
     <select
       value={lang}
       onChange={(e) => setLang(e.target.value)}
-      aria-label="Language"
+      aria-label={t("shell.language")}
       style={styles.langPicker}
     >
       {availableLangs().map((code) => (
@@ -291,6 +291,26 @@ function LanguagePicker() {
 }
 
 /**
+ * The user menu's sign-out action. The remote sign-out is fire-and-forget:
+ * local sign-out still applies if the remote call fails (e.g. offline), so
+ * the local teardown runs in `finally`. Exported at module level so the
+ * regression suite can drive it (as a component closure it would be
+ * untestable).
+ */
+export function handleSignOut(): void {
+  signOut()
+    .catch(() => {})
+    .finally(() => {
+      // Spec: sign out → welcome screen again (clear the remembered entry).
+      setRememberedEntry(false);
+      viewStore.getState().setUser(null);
+      // A sign-out mid-recovery must not strand the set-password overlay.
+      viewStore.getState().setRecoveryMode(false);
+      viewStore.getState().setView("welcome");
+    });
+}
+
+/**
  * The header user menu (slot `data-slot="user-menu"`). Signed in → name,
  * email and "Sign out"; signed out with login configured → "Sign in" entry
  * point (back to the welcome screen). Guest-only mode (no config) shows
@@ -299,18 +319,6 @@ function LanguagePicker() {
 function UserMenu() {
   const user = useStore(viewStore, (s) => s.user);
   const setView = useStore(viewStore, (s) => s.setView);
-
-  const handleSignOut = () => {
-    signOut()
-      // Local sign-out still applies if the remote call fails (e.g. offline).
-      .catch(() => {})
-      .finally(() => {
-        // Spec: sign out → welcome screen again (clear the remembered entry).
-        setRememberedEntry(false);
-        viewStore.getState().setUser(null);
-        setView("welcome");
-      });
-  };
 
   return (
     <div
@@ -362,12 +370,12 @@ function Workspace() {
       </div>
 
       <div style={styles.body}>
-        <div style={styles.canvas} aria-label="Topology canvas">
+        <div style={styles.canvas} aria-label={t("shell.topologyCanvas")}>
           <Scene />
         </div>
 
-        <aside style={styles.panels} aria-label="Panels">
-          <nav style={styles.tabBar} aria-label="Panel tabs">
+        <aside style={styles.panels} aria-label={t("shell.panels")}>
+          <nav style={styles.tabBar} aria-label={t("shell.panelTabs")}>
             {PANEL_TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -387,7 +395,7 @@ function Workspace() {
               ...styles.panelScroll,
               display: panelTab === "Device" ? "flex" : "none",
             }}
-            aria-label="Device inspector"
+            aria-label={t("shell.deviceInspector")}
           >
             <h2 style={styles.panelTitle}>{t("panel.device")}</h2>
             <DevicePanel />
@@ -397,7 +405,7 @@ function Workspace() {
               ...styles.panel,
               display: panelTab === "Console" ? "flex" : "none",
             }}
-            aria-label="CLI console"
+            aria-label={t("shell.cliConsole")}
           >
             <h2 style={styles.panelTitle}>{t("panel.console")}</h2>
             <div style={styles.consoleHost}>
@@ -409,7 +417,7 @@ function Workspace() {
               ...styles.panel,
               display: panelTab === "Log" ? "flex" : "none",
             }}
-            aria-label="Engine log"
+            aria-label={t("shell.engineLog")}
           >
             <h2 style={styles.panelTitle}>{t("panel.log")}</h2>
             <LogPanel />
@@ -419,7 +427,7 @@ function Workspace() {
               ...styles.panel,
               display: panelTab === "Lab" ? "flex" : "none",
             }}
-            aria-label="Lab"
+            aria-label={t("shell.lab")}
           >
             <h2 style={styles.panelTitle}>{t("panel.lab")}</h2>
             <div style={styles.tabBar}>
@@ -477,11 +485,11 @@ export function Shell() {
             type="button"
             style={styles.logo}
             onClick={() => setView("home")}
-            aria-label="Network.io home"
+            aria-label={t("nav.home")}
           >
             ⬡ Network.io
           </button>
-          <nav style={styles.nav} aria-label="Main navigation">
+          <nav style={styles.nav} aria-label={t("nav.main")}>
             {NAV_ITEMS.map((item) => (
               <button
                 key={item.view}
