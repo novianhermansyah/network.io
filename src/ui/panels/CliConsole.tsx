@@ -42,10 +42,13 @@ export function CliConsole() {
 
     const term = new Terminal({
       theme: {
-        background: "#14171c",
-        foreground: "#e6e6e6",
-        cursor: "#e6e6e6",
-        selectionBackground: "#3a4350",
+        // xterm renders to a canvas, so this theme needs literal hex
+        // values rather than the theme.css custom properties. These
+        // mirror the B1 tokens (--bg, --text, --border).
+        background: "#0f1725",
+        foreground: "#f1f5f9",
+        cursor: "#f1f5f9",
+        selectionBackground: "#2b3a52",
       },
       fontFamily: 'Consolas, "Courier New", monospace',
       fontSize: 12,

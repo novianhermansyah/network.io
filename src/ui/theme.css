@@ -1,0 +1,31 @@
+/**
+ * B1 Navy Dark design tokens (from docs/design/split-dark-v2.html +
+ * docs/design/app-shell-v3.html). Every restyled surface consumes these
+ * custom properties instead of hard-coded hex values.
+ */
+:root {
+  --bg: #0f1725;
+  --panel: #16233a;
+  --border: #2b3a52;
+  --accent: #2563eb;
+  --text: #f1f5f9;
+  --text-dim: #a9c6ef;
+  --text-mute: #7c8ba3;
+  /* On-accent text (e.g. on --accent buttons). */
+  --text-dark: #0f1725;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+}

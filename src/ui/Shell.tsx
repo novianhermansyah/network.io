@@ -1,0 +1,417 @@
+/**
+ * The app shell: a persistent header (logo, top-level nav, placeholder
+ * slots for the language picker and user menu) plus a `<main>` region
+ * that switches on the active `view` from `viewState`.
+ *
+ * `labs` and `sandbox` share the existing topology workspace (canvas +
+ * panel tab stack). It stays mounted once shown — hidden via `display`
+ * when another view is active — so the xterm session and the lab
+ * author's draft survive navigation, mirroring how the panel tabs keep
+ * every panel mounted (see Workspace below).
+ */
+import { useState } from "react";
+import type { CSSProperties } from "react";
+import { useStore } from "zustand";
+import type { DeviceKind } from "../core/types";
+import { defaultStore } from "./state/topologyStore";
+import { viewStore, type View } from "./viewState";
+import { Scene } from "./scene/Scene";
+import { CliConsole } from "./panels/CliConsole";
+import { DevicePanel } from "./panels/DevicePanel";
+import { LabAuthorPanel } from "./panels/LabAuthorPanel";
+import { LabPanel } from "./panels/LabPanel";
+import { LogPanel } from "./panels/LogPanel";
+
+const NAV_ITEMS = [
+  { label: "Paths", view: "paths" },
+  { label: "Labs", view: "labs" },
+  { label: "Sandbox", view: "sandbox" },
+] as const satisfies ReadonlyArray<{ label: string; view: View }>;
+
+const PANEL_TABS = ["Device", "Console", "Log", "Lab"] as const;
+type PanelTab = (typeof PANEL_TABS)[number];
+
+const LAB_MODES = ["Run", "Author"] as const;
+type LabMode = (typeof LAB_MODES)[number];
+
+const styles: Record<string, CSSProperties> = {
+  root: {
+    display: "flex",
+    flexDirection: "column",
+    height: "100vh",
+    background: "var(--bg)",
+    color: "var(--text)",
+  },
+  header: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "9px 12px",
+    background: "var(--panel)",
+    borderBottom: "1px solid var(--border)",
+    flexShrink: 0,
+  },
+  headerLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: "18px",
+  },
+  logo: {
+    background: "transparent",
+    border: "none",
+    padding: 0,
+    cursor: "pointer",
+    color: "var(--text)",
+    fontWeight: 800,
+    fontSize: "14px",
+  },
+  nav: {
+    display: "flex",
+    gap: "14px",
+    alignItems: "center",
+  },
+  navItem: {
+    background: "transparent",
+    border: "none",
+    padding: "4px 2px",
+    cursor: "pointer",
+    fontSize: "12px",
+    color: "var(--text-mute)",
+  },
+  navItemActive: {
+    background: "transparent",
+    border: "none",
+    padding: "4px 2px",
+    cursor: "pointer",
+    fontSize: "12px",
+    color: "var(--text-dim)",
+    fontWeight: 600,
+  },
+  headerRight: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+  },
+  main: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+  },
+  placeholder: {
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "8px",
+  },
+  placeholderTitle: {
+    margin: 0,
+    fontSize: "18px",
+    fontWeight: 700,
+    color: "var(--text)",
+  },
+  placeholderNote: {
+    margin: 0,
+    fontSize: "13px",
+    color: "var(--text-mute)",
+  },
+  workspace: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+  },
+  toolbar: {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    padding: "8px 16px",
+    background: "var(--bg)",
+    borderBottom: "1px solid var(--border)",
+    flexShrink: 0,
+  },
+  button: {
+    background: "transparent",
+    color: "var(--text-dim)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "4px 10px",
+    fontSize: "12px",
+    cursor: "pointer",
+  },
+  body: {
+    display: "flex",
+    flex: 1,
+    minHeight: 0,
+  },
+  canvas: {
+    flex: 1,
+    position: "relative",
+    background: "var(--bg)",
+  },
+  panels: {
+    width: "360px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    padding: "12px",
+    background: "var(--bg)",
+    borderLeft: "1px solid var(--border)",
+    overflow: "hidden",
+  },
+  tabBar: {
+    display: "flex",
+    gap: "4px",
+    flexShrink: 0,
+  },
+  tab: {
+    flex: 1,
+    background: "transparent",
+    color: "var(--text-mute)",
+    border: "1px solid transparent",
+    borderRadius: "var(--radius-sm)",
+    padding: "4px 8px",
+    fontSize: "12px",
+    cursor: "pointer",
+  },
+  tabActive: {
+    flex: 1,
+    background: "var(--panel)",
+    color: "var(--text)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "4px 8px",
+    fontSize: "12px",
+    cursor: "pointer",
+    fontWeight: 600,
+  },
+  panel: {
+    background: "var(--panel)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-md)",
+    padding: "12px",
+    fontSize: "13px",
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    flex: "1 1 auto",
+  },
+  panelScroll: {
+    overflowY: "auto",
+  },
+  panelTitle: {
+    margin: "0 0 8px",
+    fontSize: "12px",
+    fontWeight: 600,
+    textTransform: "uppercase",
+    letterSpacing: "0.04em",
+    color: "var(--text-mute)",
+    flexShrink: 0,
+  },
+  consoleHost: {
+    flex: 1,
+    minHeight: 0,
+    position: "relative",
+    background: "var(--bg)",
+    borderRadius: "var(--radius-sm)",
+    overflow: "hidden",
+  },
+};
+
+/** Simple centered placeholder for views filled in by later tasks. */
+function Placeholder({ title, note }: { title: string; note: string }) {
+  return (
+    <div style={styles.placeholder}>
+      <h1 style={styles.placeholderTitle}>{title}</h1>
+      <p style={styles.placeholderNote}>{note}</p>
+    </div>
+  );
+}
+
+/**
+ * The topology workspace (formerly the whole App): the Add-device
+ * toolbar, the 3D canvas, and the side-panel tab stack. Rendered under
+ * both `labs` and `sandbox` until later tasks give those views their
+ * own content.
+ */
+function Workspace() {
+  const addDevice = (kind: DeviceKind) => defaultStore.getState().addDevice(kind);
+  const [panelTab, setPanelTab] = useState<PanelTab>("Console");
+  const [labMode, setLabMode] = useState<LabMode>("Run");
+
+  return (
+    <>
+      <div style={styles.toolbar}>
+        <button type="button" style={styles.button} onClick={() => addDevice("pc")}>
+          Add PC
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("switch")}>
+          Add Switch
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("router")}>
+          Add Router
+        </button>
+      </div>
+
+      <div style={styles.body}>
+        <div style={styles.canvas} aria-label="Topology canvas">
+          <Scene />
+        </div>
+
+        <aside style={styles.panels} aria-label="Panels">
+          <nav style={styles.tabBar} aria-label="Panel tabs">
+            {PANEL_TABS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                style={panelTab === t ? styles.tabActive : styles.tab}
+                onClick={() => setPanelTab(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </nav>
+          {/* Every panel stays mounted; inactive tabs are merely hidden so
+              the xterm session and the author's draft survive tab flips. */}
+          <section
+            style={{
+              ...styles.panel,
+              ...styles.panelScroll,
+              display: panelTab === "Device" ? "flex" : "none",
+            }}
+            aria-label="Device inspector"
+          >
+            <h2 style={styles.panelTitle}>Device</h2>
+            <DevicePanel />
+          </section>
+          <section
+            style={{
+              ...styles.panel,
+              display: panelTab === "Console" ? "flex" : "none",
+            }}
+            aria-label="CLI console"
+          >
+            <h2 style={styles.panelTitle}>Console</h2>
+            <div style={styles.consoleHost}>
+              <CliConsole />
+            </div>
+          </section>
+          <section
+            style={{
+              ...styles.panel,
+              display: panelTab === "Log" ? "flex" : "none",
+            }}
+            aria-label="Engine log"
+          >
+            <h2 style={styles.panelTitle}>Log</h2>
+            <LogPanel />
+          </section>
+          <section
+            style={{
+              ...styles.panel,
+              display: panelTab === "Lab" ? "flex" : "none",
+            }}
+            aria-label="Lab"
+          >
+            <h2 style={styles.panelTitle}>Lab</h2>
+            <div style={styles.tabBar}>
+              {LAB_MODES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  style={labMode === m ? styles.tabActive : styles.tab}
+                  onClick={() => setLabMode(m)}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div
+              style={{
+                display: labMode === "Run" ? "flex" : "none",
+                flexDirection: "column",
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              <LabPanel />
+            </div>
+            <div
+              style={{
+                display: labMode === "Author" ? "flex" : "none",
+                flexDirection: "column",
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              <LabAuthorPanel />
+            </div>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+export function Shell() {
+  const view = useStore(viewStore, (s) => s.view);
+  const setView = useStore(viewStore, (s) => s.setView);
+  const workspaceVisible = view === "labs" || view === "sandbox";
+
+  return (
+    <div style={styles.root}>
+      <header style={styles.header}>
+        <div style={styles.headerLeft}>
+          <button
+            type="button"
+            style={styles.logo}
+            onClick={() => setView("home")}
+            aria-label="Network.io home"
+          >
+            ⬡ Network.io
+          </button>
+          <nav style={styles.nav} aria-label="Main navigation">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.view}
+                type="button"
+                style={view === item.view ? styles.navItemActive : styles.navItem}
+                aria-current={view === item.view ? "page" : undefined}
+                onClick={() => setView(item.view)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+        <div style={styles.headerRight}>
+          {/* Language picker slot — filled in by Task 2. */}
+          <div data-slot="language-picker" aria-hidden="true" />
+          {/* User menu slot — filled in by Task 3. */}
+          <div data-slot="user-menu" aria-hidden="true" />
+        </div>
+      </header>
+
+      <main style={styles.main}>
+        {view === "welcome" && (
+          <Placeholder title="Welcome to Network.io" note="Sign-in is coming soon." />
+        )}
+        {view === "home" && <Placeholder title="Dashboard" note="Coming soon." />}
+        {view === "paths" && <Placeholder title="Learning Paths" note="Coming soon." />}
+        {/* The workspace stays mounted once the user reaches it, so the
+            xterm session and the author's draft survive navigation. */}
+        <div
+          style={{
+            ...styles.workspace,
+            display: workspaceVisible ? "flex" : "none",
+          }}
+          aria-hidden={workspaceVisible ? undefined : true}
+        >
+          <Workspace />
+        </div>
+      </main>
+    </div>
+  );
+}

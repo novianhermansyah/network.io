@@ -107,7 +107,8 @@ export function Scene() {
           defaultStore.getState().select(null);
         }}
       >
-        <color attach="background" args={["#0f1216"]} />
+        {/* three.js needs a literal color; mirrors the --bg token. */}
+        <color attach="background" args={["#0f1725"]} />
         <ambientLight intensity={0.85} />
         <directionalLight position={[6, 12, 8]} intensity={1.1} />
         <SceneContents
@@ -123,12 +124,12 @@ export function Scene() {
             position: "fixed",
             left: hover.x + 14,
             top: hover.y + 14,
-            background: "rgba(20, 24, 30, 0.94)",
-            border: "1px solid #3a4350",
-            borderRadius: "4px",
+            background: "var(--panel)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--radius-sm)",
             padding: "6px 8px",
             font: "11px/1.5 system-ui, sans-serif",
-            color: "#e6e6e6",
+            color: "var(--text)",
             whiteSpace: "nowrap",
             pointerEvents: "none",
           }}

@@ -20,11 +20,11 @@ const styles: Record<string, CSSProperties> = {
   entry: {
     margin: 0,
     padding: "1px 0",
-    borderBottom: "1px solid #232a33",
-    color: "#b7c0cd",
+    borderBottom: "1px solid var(--border)",
+    color: "var(--text-dim)",
   },
   placeholder: {
-    color: "#5c6675",
+    color: "var(--text-mute)",
     fontSize: "12px",
     margin: 0,
     fontFamily: "system-ui, sans-serif",
