@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { en, resolveInitialLang, t, useLang } from "../../src/i18n/index";
+
+/**
+ * A minimal localStorage stand-in. Bracket access (`storage['netlang']`)
+ * is what the module uses, so a plain object is enough — `vi.stubGlobal`
+ * installs it as `globalThis.localStorage`.
+ */
+function stubStorage(): Record<string, string> {
+  const store: Record<string, string> = {};
+  vi.stubGlobal("localStorage", store);
+  return store;
+}
+
+describe("i18n", () => {
+  beforeEach(() => {
+    // Start each test on a known language.
+    useLang.getState().setLang("en");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("missing_key_falls_back_to_english", () => {
+    // 'id' has no dictionary yet — every lookup falls back to English.
+    useLang.getState().setLang("id");
+
+    // A key present in `en` but missing in the active dictionary → English.
+    expect(t("nav.paths")).toBe(en["nav.paths"]);
+    expect(t("nav.paths")).toBe("Paths");
+
+    // A key missing everywhere → the key itself (NEVER blank).
+    expect(t("unknown.key")).toBe("unknown.key");
+  });
+
+  it("lang initialization precedence holds", () => {
+    // ?lang=xx wins over everything.
+    expect(
+      resolveInitialLang({ urlParam: "xx", stored: "id", navigatorLang: "en-US" }),
+    ).toBe("xx");
+
+    // Stored value wins over the navigator.
+    expect(
+      resolveInitialLang({ urlParam: null, stored: "id", navigatorLang: "en-US" }),
+    ).toBe("id");
+
+    // Navigator prefix wins over the default ('id-ID' → 'id').
+    expect(
+      resolveInitialLang({ urlParam: null, stored: null, navigatorLang: "id-ID" }),
+    ).toBe("id");
+
+    // Nothing available → 'en'.
+    expect(
+      resolveInitialLang({ urlParam: null, stored: null, navigatorLang: null }),
+    ).toBe("en");
+  });
+
+  it("setLang persists to localStorage", () => {
+    const storage = stubStorage();
+    expect(storage["netlang"]).toBeUndefined();
+
+    useLang.getState().setLang("id");
+    expect(storage["netlang"]).toBe("id");
+
+    useLang.getState().setLang("en");
+    expect(storage["netlang"]).toBe("en");
+  });
+});

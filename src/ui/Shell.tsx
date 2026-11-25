@@ -13,6 +13,7 @@ import { useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "zustand";
 import type { DeviceKind } from "../core/types";
+import { availableLangs, t, useLang, type TKey } from "../i18n";
 import { defaultStore } from "./state/topologyStore";
 import { viewStore, type View } from "./viewState";
 import { Scene } from "./scene/Scene";
@@ -23,16 +24,24 @@ import { LabPanel } from "./panels/LabPanel";
 import { LogPanel } from "./panels/LogPanel";
 
 const NAV_ITEMS = [
-  { label: "Paths", view: "paths" },
-  { label: "Labs", view: "labs" },
-  { label: "Sandbox", view: "sandbox" },
-] as const satisfies ReadonlyArray<{ label: string; view: View }>;
+  { labelKey: "nav.paths", view: "paths" },
+  { labelKey: "nav.labs", view: "labs" },
+  { labelKey: "nav.sandbox", view: "sandbox" },
+] as const satisfies ReadonlyArray<{ labelKey: TKey; view: View }>;
 
-const PANEL_TABS = ["Device", "Console", "Log", "Lab"] as const;
-type PanelTab = (typeof PANEL_TABS)[number];
+const PANEL_TABS = [
+  { id: "Device", labelKey: "panel.device" },
+  { id: "Console", labelKey: "panel.console" },
+  { id: "Log", labelKey: "panel.log" },
+  { id: "Lab", labelKey: "panel.lab" },
+] as const satisfies ReadonlyArray<{ id: string; labelKey: TKey }>;
+type PanelTab = (typeof PANEL_TABS)[number]["id"];
 
-const LAB_MODES = ["Run", "Author"] as const;
-type LabMode = (typeof LAB_MODES)[number];
+const LAB_MODES = [
+  { id: "Run", labelKey: "lab.run" },
+  { id: "Author", labelKey: "lab.author" },
+] as const satisfies ReadonlyArray<{ id: string; labelKey: TKey }>;
+type LabMode = (typeof LAB_MODES)[number]["id"];
 
 const styles: Record<string, CSSProperties> = {
   root: {
@@ -91,6 +100,15 @@ const styles: Record<string, CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: "10px",
+  },
+  langPicker: {
+    background: "var(--panel)",
+    color: "var(--text)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "4px 8px",
+    fontSize: "12px",
+    cursor: "pointer",
   },
   main: {
     display: "flex",
@@ -231,6 +249,31 @@ function Placeholder({ title, note }: { title: string; note: string }) {
 }
 
 /**
+ * The header language picker: a select listing the available dictionaries
+ * (`Object.keys(dictionaries)` — `en` now, `id` once the Learning Paths
+ * project registers it). Choosing a code calls `setLang`, which flips the
+ * active language and persists the choice to `localStorage['netlang']`.
+ */
+function LanguagePicker() {
+  const lang = useStore(useLang, (s) => s.lang);
+  const setLang = useStore(useLang, (s) => s.setLang);
+  return (
+    <select
+      value={lang}
+      onChange={(e) => setLang(e.target.value)}
+      aria-label="Language"
+      style={styles.langPicker}
+    >
+      {availableLangs().map((code) => (
+        <option key={code} value={code}>
+          {code}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
  * The topology workspace (formerly the whole App): the Add-device
  * toolbar, the 3D canvas, and the side-panel tab stack. Rendered under
  * both `labs` and `sandbox` until later tasks give those views their
@@ -245,13 +288,13 @@ function Workspace() {
     <>
       <div style={styles.toolbar}>
         <button type="button" style={styles.button} onClick={() => addDevice("pc")}>
-          Add PC
+          {t("toolbar.addPc")}
         </button>
         <button type="button" style={styles.button} onClick={() => addDevice("switch")}>
-          Add Switch
+          {t("toolbar.addSwitch")}
         </button>
         <button type="button" style={styles.button} onClick={() => addDevice("router")}>
-          Add Router
+          {t("toolbar.addRouter")}
         </button>
       </div>
 
@@ -262,14 +305,14 @@ function Workspace() {
 
         <aside style={styles.panels} aria-label="Panels">
           <nav style={styles.tabBar} aria-label="Panel tabs">
-            {PANEL_TABS.map((t) => (
+            {PANEL_TABS.map((tab) => (
               <button
-                key={t}
+                key={tab.id}
                 type="button"
-                style={panelTab === t ? styles.tabActive : styles.tab}
-                onClick={() => setPanelTab(t)}
+                style={panelTab === tab.id ? styles.tabActive : styles.tab}
+                onClick={() => setPanelTab(tab.id)}
               >
-                {t}
+                {t(tab.labelKey)}
               </button>
             ))}
           </nav>
@@ -283,7 +326,7 @@ function Workspace() {
             }}
             aria-label="Device inspector"
           >
-            <h2 style={styles.panelTitle}>Device</h2>
+            <h2 style={styles.panelTitle}>{t("panel.device")}</h2>
             <DevicePanel />
           </section>
           <section
@@ -293,7 +336,7 @@ function Workspace() {
             }}
             aria-label="CLI console"
           >
-            <h2 style={styles.panelTitle}>Console</h2>
+            <h2 style={styles.panelTitle}>{t("panel.console")}</h2>
             <div style={styles.consoleHost}>
               <CliConsole />
             </div>
@@ -305,7 +348,7 @@ function Workspace() {
             }}
             aria-label="Engine log"
           >
-            <h2 style={styles.panelTitle}>Log</h2>
+            <h2 style={styles.panelTitle}>{t("panel.log")}</h2>
             <LogPanel />
           </section>
           <section
@@ -315,16 +358,16 @@ function Workspace() {
             }}
             aria-label="Lab"
           >
-            <h2 style={styles.panelTitle}>Lab</h2>
+            <h2 style={styles.panelTitle}>{t("panel.lab")}</h2>
             <div style={styles.tabBar}>
-              {LAB_MODES.map((m) => (
+              {LAB_MODES.map((mode) => (
                 <button
-                  key={m}
+                  key={mode.id}
                   type="button"
-                  style={labMode === m ? styles.tabActive : styles.tab}
-                  onClick={() => setLabMode(m)}
+                  style={labMode === mode.id ? styles.tabActive : styles.tab}
+                  onClick={() => setLabMode(mode.id)}
                 >
-                  {m}
+                  {t(mode.labelKey)}
                 </button>
               ))}
             </div>
@@ -358,6 +401,8 @@ function Workspace() {
 export function Shell() {
   const view = useStore(viewStore, (s) => s.view);
   const setView = useStore(viewStore, (s) => s.setView);
+  // Subscribe to the active language so every `t()` below re-evaluates on switch.
+  useStore(useLang, (s) => s.lang);
   const workspaceVisible = view === "labs" || view === "sandbox";
 
   return (
@@ -381,14 +426,16 @@ export function Shell() {
                 aria-current={view === item.view ? "page" : undefined}
                 onClick={() => setView(item.view)}
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </nav>
         </div>
         <div style={styles.headerRight}>
           {/* Language picker slot — filled in by Task 2. */}
-          <div data-slot="language-picker" aria-hidden="true" />
+          <div data-slot="language-picker">
+            <LanguagePicker />
+          </div>
           {/* User menu slot — filled in by Task 3. */}
           <div data-slot="user-menu" aria-hidden="true" />
         </div>
@@ -396,10 +443,12 @@ export function Shell() {
 
       <main style={styles.main}>
         {view === "welcome" && (
-          <Placeholder title="Welcome to Network.io" note="Sign-in is coming soon." />
+          <Placeholder title={t("shell.welcome")} note={t("shell.signInComingSoon")} />
         )}
-        {view === "home" && <Placeholder title="Dashboard" note="Coming soon." />}
-        {view === "paths" && <Placeholder title="Learning Paths" note="Coming soon." />}
+        {view === "home" && <Placeholder title={t("shell.dashboard")} note={t("shell.comingSoon")} />}
+        {view === "paths" && (
+          <Placeholder title={t("shell.learningPaths")} note={t("shell.comingSoon")} />
+        )}
         {/* The workspace stays mounted once the user reaches it, so the
             xterm session and the author's draft survive navigation. */}
         <div
