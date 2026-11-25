@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createProgressService,
   createSync,
+  initSyncWiring,
   unionMerge,
   upsertResetMeta,
   SYNC_DEBOUNCE_MS,
@@ -644,5 +645,148 @@ describe("progress sync", () => {
     expect(metaUpserts[0].rows).toEqual([
       { user_id: "uuid-1", path_id: "p1", reset_at: new Date(5000).toISOString() },
     ]);
+  });
+
+  // --- Fix round 1: Finding 1 — path_id sentinel for PK ---
+
+  it("lab_completion_round_trips_without_path_id", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+    const progress = createProgressService({ storage, now: clock.now });
+
+    // Record a lab completion with NO pathId (the reachable null-path case).
+    progress.recordCompletion("user-1", "lab", "lab-1");
+
+    const sync = createSync(sb as never, {
+      loadProgress: progress.loadProgress,
+      applyMerge: (key, merged) => {
+        const raw = JSON.parse(storage.getItem("netpath-progress") ?? "{}");
+        raw[key] = { ...merged, _v: 1 };
+        storage.setItem("netpath-progress", JSON.stringify(raw));
+      },
+      now: clock.now,
+    });
+
+    await sync.syncNow("user-1", "uuid-1");
+
+    // The push used path_id: '' (sentinel, NOT null) so the PK accepts it.
+    const progressUpserts = sb.upserts.filter((u) => u.table === "progress");
+    expect(progressUpserts.length).toBe(1);
+    expect(progressUpserts[0].rows).toEqual([
+      {
+        user_id: "uuid-1",
+        scope: "lab",
+        path_id: "",
+        item_id: "lab-1",
+        completed_at: new Date(1000).toISOString(),
+      },
+    ]);
+
+    // Pull side: remote path_id '' maps to no-path (not in lessonPaths).
+    // Simulate the server echoing the pushed row back.
+    sb.selectRows.push({
+      table: "progress",
+      rows: [
+        {
+          scope: "lab",
+          path_id: "",
+          item_id: "lab-1",
+          completed_at: new Date(1000).toISOString(),
+        },
+      ],
+    });
+    sb.selectRows.push({ table: "progress_meta", rows: [] });
+
+    await sync.syncNow("user-1", "uuid-1");
+    sync.destroy();
+
+    // The merged result has the lab, but no lessonPaths entry for it.
+    const merged = progress.loadProgress("user-1");
+    expect(merged.labs["lab-1"]).toBe(1000);
+    expect(merged.lessonPaths["lab-1"]).toBeUndefined();
+  });
+
+  // --- Fix round 1: Finding 2 — {error} results are logged ---
+
+  it("sync_error_result_logs_warning", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const progress = createProgressService({ storage, now: clock.now });
+    progress.recordCompletion("user-1", "lesson", "lesson-1", "p1");
+
+    // A client that resolves with { error } instead of rejecting.
+    const errorClient = {
+      from: () => ({
+        upsert: () => Promise.resolve({ error: { message: "RLS denied" } }),
+        select: () => ({
+          eq: () =>
+            Promise.resolve({ data: null, error: { message: "RLS denied" } }),
+        }),
+      }),
+    };
+    const sync = createSync(errorClient as never, {
+      loadProgress: progress.loadProgress,
+      applyMerge: () => {},
+      now: clock.now,
+    });
+
+    // syncNow must NOT throw — it logs {error} results and resolves.
+    await expect(sync.syncNow("user-1", "uuid-1")).resolves.toBeUndefined();
+    sync.destroy();
+
+    // The error was logged via console.warn.
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  // --- Fix round 1: Finding 3 — latch resets per sign-in + initSyncWiring ---
+
+  it("guest_import_offer_resets_per_sign_in", async () => {
+    const { storage } = fakeStorage();
+    const clock = fakeClock(1000);
+    const sb = fakeSupabase();
+
+    vi.stubGlobal("localStorage", storage);
+    api.recordCompletion(GUEST_KEY, "lesson", "guest-lesson", "p1");
+
+    // Fake auth with a controllable state listener.
+    let authCb: ((event: string, session: unknown) => void) | null = null;
+    const authClient = {
+      auth: {
+        onAuthStateChange: vi.fn(
+          (cb: (event: string, session: unknown) => void) => {
+            authCb = cb;
+            return { data: { subscription: { unsubscribe: vi.fn() } } };
+          },
+        ),
+      },
+      from: sb.from,
+    };
+
+    const importOffer = vi.fn();
+    const unsubOffer = api.onGuestImportOffer(importOffer);
+
+    // initSyncWiring wires everything (sign-in triggers, latch reset, etc).
+    const dispose = initSyncWiring(authClient as never);
+
+    // First sign-in: offer fires.
+    (authCb as unknown as (e: string, s: unknown) => void)("SIGNED_IN", {
+      user: { id: "u1", email: "a@x.com", user_metadata: {} },
+    });
+    expect(importOffer).toHaveBeenCalledTimes(1);
+
+    // Sign out: latch resets.
+    (authCb as unknown as (e: string, s: unknown) => void)("SIGNED_OUT", null);
+
+    // Second sign-in: offer fires AGAIN (latch was reset on sign-out).
+    (authCb as unknown as (e: string, s: unknown) => void)("SIGNED_IN", {
+      user: { id: "u1", email: "a@x.com", user_metadata: {} },
+    });
+    expect(importOffer).toHaveBeenCalledTimes(2);
+
+    unsubOffer();
+    dispose();
   });
 });

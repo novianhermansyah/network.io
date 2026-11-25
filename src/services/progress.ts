@@ -17,6 +17,7 @@
  * surface, built over `globalThis.localStorage`.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getSupabase } from "./supabase";
 import {
   GUEST_KEY,
   type AccountKey,
@@ -284,7 +285,7 @@ const defaultStorage: StorageLike = {
  * pinned exports — the Learning Paths write-API — plus the pure `unionMerge`
  * primitive Task 5 builds sync on (exported above).
  */
-const defaultService: ProgressService = createProgressService();
+let defaultService: ProgressService = createProgressService();
 
 /** One account's bucket (a fresh copy — safe to mutate). */
 export const loadProgress = (accountKey: AccountKey): ProgressMap =>
@@ -397,7 +398,8 @@ export async function upsertResetMeta(
   }));
   if (rows.length === 0) return;
   try {
-    await client.from("progress_meta").upsert(rows);
+    const { error } = await client.from("progress_meta").upsert(rows);
+    if (error) console.warn("[progress] upsertResetMeta failed:", error);
   } catch (err) {
     console.warn("[progress] upsertResetMeta failed:", err);
   }
@@ -430,12 +432,14 @@ export function createSync(
       const local = deps.loadProgress(accountKey);
 
       // --- PUSH local completions (upsert, additive) ---
+      // path_id uses '' sentinel for unattributed items (labs, lessons
+      // without pathId) — PK columns are NOT NULL so null would fail.
       const progressRows: Array<Record<string, unknown>> = [];
       for (const [id, t] of Object.entries(local.lessons)) {
         progressRows.push({
           user_id: userId,
           scope: "lesson",
-          path_id: local.lessonPaths[id] ?? null,
+          path_id: local.lessonPaths[id] ?? "",
           item_id: id,
           completed_at: new Date(t).toISOString(),
         });
@@ -444,29 +448,34 @@ export function createSync(
         progressRows.push({
           user_id: userId,
           scope: "lab",
-          path_id: local.lessonPaths[id] ?? null,
+          path_id: local.lessonPaths[id] ?? "",
           item_id: id,
           completed_at: new Date(t).toISOString(),
         });
       }
       if (progressRows.length > 0) {
-        await client.from("progress").upsert(progressRows);
+        const { error: pushErr } = await client
+          .from("progress")
+          .upsert(progressRows);
+        if (pushErr) console.warn("[progress] push failed:", pushErr);
       }
 
       // --- PUSH pathResets as progress_meta (upsert, additive) ---
       await upsertResetMeta(client, userId, local.pathResets);
 
       // --- PULL remote progress rows ---
-      const { data: remoteRows } = await client
+      const { data: remoteRows, error: pullErr } = await client
         .from("progress")
         .select()
         .eq("user_id", userId);
+      if (pullErr) console.warn("[progress] pull failed:", pullErr);
 
       // --- PULL remote progress_meta rows ---
-      const { data: remoteMeta } = await client
+      const { data: remoteMeta, error: metaErr } = await client
         .from("progress_meta")
         .select()
         .eq("user_id", userId);
+      if (metaErr) console.warn("[progress] meta pull failed:", metaErr);
 
       // --- Build remote ProgressMap from rows ---
       const remote: ProgressMap = {
@@ -484,6 +493,7 @@ export function createSync(
         const t = new Date(row.completed_at).getTime();
         const bucket = row.scope === "lesson" ? remote.lessons : remote.labs;
         bucket[row.item_id] = t;
+        // '' sentinel maps to no-path (unattributed); truthy path_id is indexed.
         if (row.path_id) remote.lessonPaths[row.item_id] = row.path_id;
       }
       for (const row of (remoteMeta ?? []) as Array<{
@@ -564,5 +574,74 @@ export function createSync(
         window.removeEventListener("online", onlineHandler);
       }
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// initSyncWiring — the production bootstrap (Finding 3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Wire the sync controller into the app: sign-in triggers (`onAuthStateChange`
+ * → `notifySignIn` + `syncNow`), `recordCompletion`'s debounced scheduler,
+ * and `resetPath`'s meta upsert. Called once from `src/ui/App.tsx`; the
+ * returned function disposes all listeners and restores the default service.
+ *
+ * The latch for `onGuestImportOffer` is reset on sign-out or user change so
+ * the offer fires once per sign-in (not once per page load).
+ */
+export function initSyncWiring(
+  client?: SupabaseClient | null,
+): () => void {
+  const sb = client !== undefined ? client : getSupabase();
+  if (!sb) return () => {}; // guest mode: inert
+
+  // Track the current signed-in user for the onReset hook.
+  let currentUserKey: string | null = null;
+
+  // The sync controller over the default service's read/write seams.
+  const controller = createSync(sb, {
+    loadProgress: (key) => defaultService.loadProgress(key),
+    applyMerge: (key, merged) => {
+      // Direct write without scheduleSync (avoids sync→scheduleSync loop).
+      writeEntry(defaultStorage, key, merged);
+    },
+    now: () => Date.now(),
+  });
+
+  // Replace defaultService with one that wires scheduleSync + onReset.
+  const prevService = defaultService;
+  defaultService = createProgressService({
+    scheduleSync: () => controller.scheduleSync(),
+    onReset: (accountKey, resets) => {
+      if (currentUserKey) void upsertResetMeta(sb, currentUserKey, resets);
+    },
+  });
+
+  // Auth-state triggers: sign-in → notifySignIn + syncNow; sign-out → latch reset.
+  // Subscribe directly on the injected client (not the module-level export)
+  // so tests can control the auth listener.
+  const { data: authSub } = sb.auth.onAuthStateChange((_event, session) => {
+    const user = session?.user ?? null;
+    if (user) {
+      const key = (user as { id?: string }).id ?? "";
+      // Reset the latch when the user changes (new sign-in).
+      if (currentUserKey !== key) {
+        resetGuestImportLatch();
+        currentUserKey = key;
+      }
+      notifySignIn();
+      void controller.syncNow(key, key);
+    } else {
+      resetGuestImportLatch();
+      currentUserKey = null;
+    }
+  });
+
+  return () => {
+    authSub.subscription.unsubscribe();
+    controller.destroy();
+    defaultService = prevService;
+    currentUserKey = null;
   };
 }

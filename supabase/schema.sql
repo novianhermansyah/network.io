@@ -9,11 +9,13 @@
 
 -- ---------------------------------------------------------------------------
 -- progress: one row per completion
+--   path_id uses '' sentinel for unattributed items (labs, lessons without
+--   pathId) — PK columns are NOT NULL, so null would fail on upsert.
 -- ---------------------------------------------------------------------------
 create table if not exists progress (
   user_id      uuid        not null,
   scope        text        not null,   -- 'lesson' | 'lab'
-  path_id      text        default null,
+  path_id      text        not null default '',
   item_id      text        not null,
   completed_at timestamptz not null,
   primary key (user_id, scope, path_id, item_id)

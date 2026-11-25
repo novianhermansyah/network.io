@@ -7,6 +7,7 @@
  */
 import { useEffect } from "react";
 import { onAuthChange } from "../services/auth";
+import { initSyncWiring } from "../services/progress";
 import { defaultStore } from "./state/topologyStore";
 import {
   hydrateRememberedEntry,
@@ -83,8 +84,17 @@ function useAuthHydration(): void {
   );
 }
 
+/**
+ * Bootstrap the progress-sync wiring (Task 5): sign-in triggers, debounced
+ * scheduler, and reset-meta upserts. Disposed on unmount.
+ */
+function useSyncWiring(): void {
+  useEffect(() => initSyncWiring(), []);
+}
+
 export default function App() {
   useAutoAdvance();
   useAuthHydration();
+  useSyncWiring();
   return <Shell />;
 }
