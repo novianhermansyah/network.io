@@ -789,4 +789,64 @@ describe("progress sync", () => {
     unsubOffer();
     dispose();
   });
+
+  it("sign_out_stops_sync_no_guest_write_cloud_upsert", async () => {
+    const { storage } = fakeStorage();
+    vi.useFakeTimers();
+    vi.stubGlobal("localStorage", storage);
+
+    // Populate the soon-to-be-signed-in user's bucket BEFORE wiring (a plain
+    // local write — the default service has no scheduler yet).
+    api.recordCompletion("uuid-1", "lesson", "lesson-1", "p1");
+
+    // A minimal fake: auth listener + upsert recording (empty pulls).
+    const upserts: Array<{ table: string; rows: unknown[] }> = [];
+    let authCb: ((event: string, session: unknown) => void) | null = null;
+    const client = {
+      auth: {
+        onAuthStateChange: vi.fn(
+          (cb: (event: string, session: unknown) => void) => {
+            authCb = cb;
+            return { data: { subscription: { unsubscribe: vi.fn() } } };
+          },
+        ),
+      },
+      from: (table: string) => {
+        const builder = {
+          select: () => builder,
+          upsert: (rows: unknown[]) => {
+            upserts.push({ table, rows });
+            return Promise.resolve({ error: null });
+          },
+          eq: () => builder,
+          then: (
+            resolve: (v: unknown) => unknown,
+            reject?: (e: unknown) => unknown,
+          ) => Promise.resolve({ data: [], error: null }).then(resolve, reject),
+        };
+        return builder;
+      },
+    };
+
+    const dispose = initSyncWiring(client as never);
+
+    // Sign in: syncNow pushes the user's bucket to the cloud.
+    (authCb as unknown as (e: string, s: unknown) => void)("SIGNED_IN", {
+      user: { id: "uuid-1", email: "u@x.com", user_metadata: {} },
+    });
+    await vi.advanceTimersByTimeAsync(0); // settle syncNow
+    const countAfterSignIn = upserts.length;
+    expect(countAfterSignIn).toBeGreaterThan(0); // the push happened
+
+    // Sign out: the sync identity must reset (interval stopped, keys cleared).
+    (authCb as unknown as (e: string, s: unknown) => void)("SIGNED_OUT", null);
+
+    // A GUEST local write after sign-out must NOT trigger any cloud upsert —
+    // the previous user's identity must not linger in the sync controller.
+    api.recordCompletion(GUEST_KEY, "lesson", "guest-lesson", "p1");
+    await vi.advanceTimersByTimeAsync(SYNC_DEBOUNCE_MS + 10); // fire any debounce
+
+    expect(upserts.length).toBe(countAfterSignIn); // no new upsert
+    dispose();
+  });
 });

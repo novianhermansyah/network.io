@@ -327,6 +327,13 @@ const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 export interface SyncController {
   syncNow(accountKey: string, userId: string): Promise<void>;
   scheduleSync(): void;
+  /**
+   * Drop the current sync identity and stop the periodic interval — called on
+   * sign-out so the controller never keeps syncing (or re-pushing) the previous
+   * user's bucket while nominally in guest mode. Unlike `destroy`, the
+   * controller stays usable for a future sign-in (`syncNow` re-arms it).
+   */
+  reset(): void;
   destroy(): void;
 }
 
@@ -428,6 +435,8 @@ export function createSync(
   /** Push local completions + pathResets; pull remote; merge; write back. */
   async function doSync(accountKey: string, userId: string): Promise<void> {
     if (!client || destroyed) return;
+    // Guard on a non-null current identity: never sync for a cleared user.
+    if (!accountKey || !userId) return;
     try {
       const local = deps.loadProgress(accountKey);
 
@@ -554,6 +563,9 @@ export function createSync(
 
     scheduleSync(): void {
       if (destroyed) return;
+      // Only schedule while a current identity exists (post-sign-out there is
+      // none, so a local write must not queue a background cloud sync).
+      if (!lastAccountKey || !lastUserId) return;
       cancelDebounce();
       debounceTimer = setTimeout(() => {
         debounceTimer = undefined;
@@ -561,6 +573,16 @@ export function createSync(
           void doSync(lastAccountKey, lastUserId);
         }
       }, SYNC_DEBOUNCE_MS);
+    },
+
+    reset(): void {
+      lastAccountKey = null;
+      lastUserId = null;
+      cancelDebounce();
+      if (intervalTimer !== undefined) {
+        clearInterval(intervalTimer);
+        intervalTimer = undefined;
+      }
     },
 
     destroy(): void {
@@ -635,6 +657,9 @@ export function initSyncWiring(
     } else {
       resetGuestImportLatch();
       currentUserKey = null;
+      // Drop the sync identity + stop the interval so a guest's local writes
+      // never re-push the previous user's bucket (privacy + wasted network).
+      controller.reset();
     }
   });
 
