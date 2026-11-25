@@ -6,8 +6,19 @@
  * matter which view the user is on.
  */
 import { useEffect } from "react";
+import { onAuthChange } from "../services/auth";
 import { defaultStore } from "./state/topologyStore";
+import {
+  hydrateRememberedEntry,
+  setRememberedEntry,
+} from "./LoginScreen";
 import { Shell } from "./Shell";
+import { viewStore } from "./viewState";
+
+// Spec ("welcome once, then dashboard"): a returning user with a remembered
+// entry skips the welcome screen. Runs at module load — before first render —
+// so there is no welcome-screen flash on reload.
+hydrateRememberedEntry();
 
 /**
  * The simulation's clock driver: fire `advance` every 250ms (virtual time
@@ -50,7 +61,30 @@ function useAutoAdvance(): void {
   }, []);
 }
 
+/**
+ * Hydrate the signed-in user from the persisted supabase session on mount
+ * (pinned Task 3 wiring: `onAuthChange` → `setUser`). A resolved user also
+ * sets the remembered-entry flag (spec: "Continue as guest or sign-in sets a
+ * remembered flag") and, if the shell is still on the welcome screen (e.g.
+ * right after the Google OAuth redirect), moves it to the dashboard.
+ */
+function useAuthHydration(): void {
+  useEffect(
+    () =>
+      onAuthChange((u) => {
+        viewStore.getState().setUser(u);
+        if (u !== null) {
+          setRememberedEntry(true);
+          const s = viewStore.getState();
+          if (s.view === "welcome") s.setView("home");
+        }
+      }),
+    [],
+  );
+}
+
 export default function App() {
   useAutoAdvance();
+  useAuthHydration();
   return <Shell />;
 }

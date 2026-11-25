@@ -14,7 +14,9 @@ import type { CSSProperties } from "react";
 import { useStore } from "zustand";
 import type { DeviceKind } from "../core/types";
 import { availableLangs, t, useLang, type TKey } from "../i18n";
+import { authAvailable, signOut } from "../services/auth";
 import { defaultStore } from "./state/topologyStore";
+import { LoginScreen, setRememberedEntry } from "./LoginScreen";
 import { viewStore, type View } from "./viewState";
 import { Scene } from "./scene/Scene";
 import { CliConsole } from "./panels/CliConsole";
@@ -109,6 +111,20 @@ const styles: Record<string, CSSProperties> = {
     padding: "4px 8px",
     fontSize: "12px",
     cursor: "pointer",
+  },
+  userMenu: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+  },
+  userName: {
+    fontSize: "12px",
+    fontWeight: 600,
+    color: "var(--text)",
+  },
+  userEmail: {
+    fontSize: "11px",
+    color: "var(--text-mute)",
   },
   main: {
     display: "flex",
@@ -270,6 +286,47 @@ function LanguagePicker() {
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * The header user menu (slot `data-slot="user-menu"`). Signed in → name,
+ * email and "Sign out"; signed out with login configured → "Sign in" entry
+ * point (back to the welcome screen). Guest-only mode (no config) shows
+ * nothing — auth affordances stay hidden (Review Focus 3).
+ */
+function UserMenu() {
+  const user = useStore(viewStore, (s) => s.user);
+  const setView = useStore(viewStore, (s) => s.setView);
+
+  const handleSignOut = () => {
+    signOut()
+      // Local sign-out still applies if the remote call fails (e.g. offline).
+      .catch(() => {})
+      .finally(() => {
+        // Spec: sign out → welcome screen again (clear the remembered entry).
+        setRememberedEntry(false);
+        viewStore.getState().setUser(null);
+        setView("welcome");
+      });
+  };
+
+  return (
+    <div data-slot="user-menu" style={styles.userMenu}>
+      {user !== null ? (
+        <>
+          <span style={styles.userName}>{user.name}</span>
+          <span style={styles.userEmail}>{user.email}</span>
+          <button type="button" style={styles.button} onClick={handleSignOut}>
+            {t("auth.signOut")}
+          </button>
+        </>
+      ) : authAvailable ? (
+        <button type="button" style={styles.button} onClick={() => setView("welcome")}>
+          {t("auth.signIn")}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -436,15 +493,13 @@ export function Shell() {
           <div data-slot="language-picker">
             <LanguagePicker />
           </div>
-          {/* User menu slot — filled in by Task 3. */}
-          <div data-slot="user-menu" aria-hidden="true" />
+          {/* User menu slot — sign-in state / sign-out. */}
+          <UserMenu />
         </div>
       </header>
 
       <main style={styles.main}>
-        {view === "welcome" && (
-          <Placeholder title={t("shell.welcome")} note={t("shell.signInComingSoon")} />
-        )}
+        {view === "welcome" && <LoginScreen />}
         {view === "home" && <Placeholder title={t("shell.dashboard")} note={t("shell.comingSoon")} />}
         {view === "paths" && (
           <Placeholder title={t("shell.learningPaths")} note={t("shell.comingSoon")} />
