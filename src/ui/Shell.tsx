@@ -16,6 +16,7 @@ import type { DeviceKind } from "../core/types";
 import { availableLangs, t, useLang, type TKey } from "../i18n";
 import { authAvailable, signOut } from "../services/auth";
 import { defaultStore } from "./state/topologyStore";
+import { Dashboard } from "./Dashboard";
 import { LoginScreen, setRememberedEntry } from "./LoginScreen";
 import { viewStore, type View } from "./viewState";
 import { Scene } from "./scene/Scene";
@@ -505,7 +506,7 @@ export function Shell() {
 
       <main style={styles.main}>
         {view === "welcome" && <LoginScreen />}
-        {view === "home" && <Placeholder title={t("shell.dashboard")} note={t("shell.comingSoon")} />}
+        {view === "home" && <Dashboard />}
         {view === "paths" && (
           <Placeholder title={t("shell.learningPaths")} note={t("shell.comingSoon")} />
         )}

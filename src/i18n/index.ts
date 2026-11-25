@@ -20,9 +20,21 @@ export const en = {
   "nav.labs": "Labs",
   "nav.sandbox": "Sandbox",
 
-  "shell.dashboard": "Dashboard",
   "shell.comingSoon": "Coming soon.",
   "shell.learningPaths": "Learning Paths",
+
+  "home.greeting": "Welcome back,",
+  "home.welcome": "Welcome",
+  "home.continue": "Continue learning",
+  "home.continueCta": "Continue",
+  "home.lessonsDone": "Lessons done",
+  "home.labsPassed": "Labs passed",
+  "home.yourPaths": "Your paths",
+  "home.noPaths": "No paths yet. Learning paths are coming soon.",
+  "home.guestNudge": "Sign in to back up your progress",
+  "home.importPrompt": "Import guest progress into this account?",
+  "home.importYes": "Yes",
+  "home.importNo": "No",
 
   "auth.tagline": "Learn networking the hands-on way.",
   "auth.badgeLabs": "3D labs",
