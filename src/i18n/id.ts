@@ -150,6 +150,7 @@ export const id = {
   "lesson.complete": "Tandai selesai",
   "lesson.completed": "Pelajaran selesai",
   "lesson.openLab": "Buka lab",
+  "lesson.backToPath": "Kembali ke pelajaran",
   "lesson.prev": "Sebelumnya",
   "lesson.next": "Berikutnya",
 

@@ -6,8 +6,9 @@
  * matter which view the user is on.
  */
 import { useEffect } from "react";
-import { onAuthChange, onPasswordRecovery } from "../services/auth";
-import { initSyncWiring } from "../services/progress";
+import { onAuthChange, onAuthStateChange, onPasswordRecovery } from "../services/auth";
+import { initSyncWiring, recordCompletion } from "../services/progress";
+import { resetCompletionWiring, setActiveKeyProvider, setRecorder } from "../paths/completion";
 import { defaultStore } from "./state/topologyStore";
 import {
   hydrateRememberedEntry,
@@ -105,10 +106,27 @@ function useSyncWiring(): void {
   useEffect(() => initSyncWiring(), []);
 }
 
+/** Wire lab→lesson completion to the current signed-in/guest bucket. */
+function useCompletionWiring(): void {
+  useEffect(() => {
+    setRecorder((key, scope, id, pathId) => recordCompletion(key, scope, id, pathId));
+    let activeKey = "guest";
+    const unsubscribe = onAuthStateChange((user) => {
+      activeKey = user?.key ?? "guest";
+    });
+    setActiveKeyProvider(() => activeKey);
+    return () => {
+      unsubscribe();
+      resetCompletionWiring();
+    };
+  }, []);
+}
+
 export default function App() {
   useAutoAdvance();
   useAuthHydration();
   usePasswordRecovery();
   useSyncWiring();
+  useCompletionWiring();
   return <Shell />;
 }

@@ -11,6 +11,7 @@ import { parseLab } from "./schema";
 
 export interface LabLoader {
   getSampleLabs(lang: string): LabDoc[];
+  getLab(id: string, lang: string): LabDoc | null;
 }
 
 /**
@@ -55,6 +56,9 @@ export function createLabLoader(rawFiles: Record<string, unknown>): LabLoader {
         return doc ? [doc] : [];
       });
     },
+    getLab(id: string, lang: string): LabDoc | null {
+      return byLang.get(lang)?.get(id) ?? byLang.get("en")?.get(id) ?? null;
+    },
   };
 }
 
@@ -67,6 +71,11 @@ const defaultLabLoader = createLabLoader(shippedLabFiles);
 
 export function getSampleLabs(lang: string): LabDoc[] {
   return defaultLabLoader.getSampleLabs(lang);
+}
+
+/** Resolve one lab by filename stem for a locale, falling back to EN. */
+export function getLab(id: string, lang: string): LabDoc | null {
+  return defaultLabLoader.getLab(id, lang);
 }
 
 /** The shipped EN labs — the `en` view of the loader above. */

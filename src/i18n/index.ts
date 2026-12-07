@@ -156,6 +156,7 @@ export const en = {
   "lesson.complete": "Mark complete",
   "lesson.completed": "Lesson complete",
   "lesson.openLab": "Open lab",
+  "lesson.backToPath": "Back to lesson",
   "lesson.prev": "Previous",
   "lesson.next": "Next",
 

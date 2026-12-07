@@ -145,7 +145,18 @@ function PathDetail({ path, onBack, accountKey }: { path: PathDoc; onBack: () =>
             {expanded[course.id] && (
               <div style={styles.lessons}>
                 {course.lessons.map((lesson) => (
-                  <button key={lesson.id} type="button" style={{ ...styles.lessonButton, ...(done[lesson.id] ? styles.done : {}) }} onClick={() => viewStore.getState().setView("paths")}>
+                  <button
+                    key={lesson.id}
+                    type="button"
+                    style={{ ...styles.lessonButton, ...(done[lesson.id] ? styles.done : {}) }}
+                    onClick={() =>
+                      viewStore.getState().setLessonRoute({
+                        pathId: path.id,
+                        courseId: course.id,
+                        lessonId: lesson.id,
+                      })
+                    }
+                  >
                     <span style={styles.lessonIcon}>{lesson.type === "lab" ? "◆" : "○"}</span>
                     <span style={{ flex: 1 }}>{lesson.title}</span>
                     {done[lesson.id] && <span aria-label={t("lesson.completed")}>✓</span>}

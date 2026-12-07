@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import { t } from "../../i18n";
 import type { LabDoc } from "../../lab/schema";
 import { defaultStore } from "../state/topologyStore";
+import { viewStore } from "../viewState";
 import { LabFileButtons } from "./LabFileButtons";
 import { LabSamplePicker } from "./LabSamplePicker";
 
@@ -159,6 +160,7 @@ export function LabPanel() {
   const labDoc = useStore(defaultStore, (s) => s.labDoc);
   const labResults = useStore(defaultStore, (s) => s.labResults);
   const labLogs = useStore(defaultStore, (s) => s.labLogs);
+  const lessonBindings = useStore(defaultStore, (s) => s.lessonBindings);
   const [hintFor, setHintFor] = useState<string | null>(null);
 
   const importDoc = (doc: LabDoc) => defaultStore.getState().loadLab(doc);
@@ -179,6 +181,22 @@ export function LabPanel() {
 
   return (
     <div style={styles.box}>
+      {lessonBindings.length > 0 && (
+        <button
+          type="button"
+          style={styles.button}
+          onClick={() => {
+            viewStore.getState().setView("paths");
+            viewStore.getState().setLessonRoute({
+              pathId: lessonBindings[0].pathId,
+              courseId: "",
+              lessonId: lessonBindings[0].lessonId,
+            });
+          }}
+        >
+          ← {t("lesson.backToPath")}
+        </button>
+      )}
       <h3 style={styles.title}>{labDoc.meta.title}</h3>
       {meta.description && <p style={styles.description}>{meta.description}</p>}
       {allGreen && (

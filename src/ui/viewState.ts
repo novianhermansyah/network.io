@@ -10,6 +10,13 @@ import type { StoreApi } from "zustand/vanilla";
 /** The screens the shell can route to. */
 export type View = "welcome" | "home" | "paths" | "labs" | "sandbox";
 
+/** The lesson currently open from the learning-path detail view. */
+export interface LessonRoute {
+  pathId: string;
+  courseId: string;
+  lessonId: string;
+}
+
 /** A signed-in user as the shell tracks them. */
 export interface User {
   name: string;
@@ -20,6 +27,9 @@ export interface ViewState {
   /** The active view. */
   view: View;
   setView(v: View): void;
+  /** The lesson route when the paths view is showing a lesson. */
+  lessonRoute: LessonRoute | null;
+  setLessonRoute(route: LessonRoute | null): void;
   /** True once the guest flow has been acknowledged (Task 5). */
   guestAck: boolean;
   acknowledgeGuest(): void;
@@ -60,6 +70,8 @@ export function createViewStateStore(
   return createStore<ViewState>()((set) => ({
     view: initialView({ user, guestAck }),
     setView: (v) => set({ view: v }),
+    lessonRoute: null,
+    setLessonRoute: (route) => set({ lessonRoute: route }),
     guestAck,
     acknowledgeGuest: () => set({ guestAck: true }),
     user,

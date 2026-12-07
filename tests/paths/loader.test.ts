@@ -4,7 +4,7 @@
  * so a missing translation never leaves a blank path or lab.
  */
 import { describe, expect, it } from "vitest";
-import { createLabLoader, getSampleLabs, SAMPLE_LABS } from "../../src/lab/samples";
+import { createLabLoader, getLab, getSampleLabs, SAMPLE_LABS } from "../../src/lab/samples";
 import { createPathLoader, getPath, loadPaths } from "../../src/paths/loader";
 
 const EN_PATH_A = {
@@ -120,6 +120,17 @@ describe("content loaders", () => {
       "Lab Satu (ID)",
       "Lab Two (EN)",
     ]);
+    // Direct lookup uses the same per-file locale fallback contract.
+    expect(labLoader.getLab("lab-one", "id")?.meta.title).toBe("Lab Satu (ID)");
+    expect(labLoader.getLab("lab-two", "id")?.meta.title).toBe("Lab Two (EN)");
+    expect(labLoader.getLab("missing", "en")).toBeNull();
+    // The module-level loader resolves a shipped lab by its filename stem.
+    expect(getLab("vlan-basics", "en")?.meta.title).toBe(
+      "VLAN Basics: PC-to-PC Connectivity",
+    );
+    expect(getLab("vlan-basics", "id")?.meta.title).toBe(
+      "Dasar VLAN: Konektivitas Antar-PC",
+    );
 
     // Real shipped labs under content/en/labs/ load and validate via getSampleLabs.
     const realEn = getSampleLabs("en");

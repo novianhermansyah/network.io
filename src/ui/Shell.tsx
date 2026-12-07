@@ -25,6 +25,7 @@ import { DevicePanel } from "./panels/DevicePanel";
 import { LabAuthorPanel } from "./panels/LabAuthorPanel";
 import { LabPanel } from "./panels/LabPanel";
 import { PathsView } from "./PathsView";
+import { LessonView, resolveLessonPath } from "./LessonView";
 import { LogPanel } from "./panels/LogPanel";
 
 const NAV_ITEMS = [
@@ -474,8 +475,9 @@ export function Shell() {
   const view = useStore(viewStore, (s) => s.view);
   const setView = useStore(viewStore, (s) => s.setView);
   const recoveryMode = useStore(viewStore, (s) => s.recoveryMode);
+  const lessonRoute = useStore(viewStore, (s) => s.lessonRoute);
   // Subscribe to the active language so every `t()` below re-evaluates on switch.
-  useStore(useLang, (s) => s.lang);
+  const lang = useStore(useLang, (s) => s.lang);
   const workspaceVisible = view === "labs" || view === "sandbox";
 
   return (
@@ -520,7 +522,13 @@ export function Shell() {
         {recoveryMode && <PasswordRecovery />}
         {!recoveryMode && view === "welcome" && <LoginScreen />}
         {!recoveryMode && view === "home" && <Dashboard />}
-        {!recoveryMode && view === "paths" && <PathsView />}
+        {!recoveryMode && view === "paths" && lessonRoute ? (
+          (() => {
+            const path = resolveLessonPath(lessonRoute, lang);
+            return path ? <LessonView path={path} route={lessonRoute} /> : <PathsView />;
+          })()
+        ) : null}
+        {!recoveryMode && view === "paths" && !lessonRoute && <PathsView />}
         {/* The workspace stays mounted once the user reaches it, so the
             xterm session and the author's draft survive navigation. */}
         <div

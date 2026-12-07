@@ -6,6 +6,7 @@ import type { SimHost } from "../../core/worker/host";
 import type { WorkerRequest, WorkerResponse } from "../../core/worker/protocol";
 import type { ObjectiveResult } from "../../lab/checks";
 import { LabRunner } from "../../lab/runner";
+import { onLabResults, type LessonBinding } from "../../paths/completion";
 import type { LabDoc } from "../../lab/schema";
 import type { SimClient, SimRequest } from "./workerClient";
 import { createWorkerBackedClient } from "./workerClient";
@@ -36,6 +37,8 @@ export interface TopologyState {
   labDoc: LabDoc | null;
   /** Live verdicts for the loaded lab's objectives (empty until graded). */
   labResults: ObjectiveResult[];
+  /** Lesson bindings for the currently opened lab (empty for normal lab loads). */
+  lessonBindings: import("../../paths/completion").LessonBinding[];
   /**
    * The LabRunner's engine-log window (boot, config-line, and check-run
    * response entries). The shared `logs` feed receives these same entries
@@ -79,7 +82,7 @@ export interface TopologyState {
    * initial grade. The boot itself is asynchronous (the engine lives
    * behind the async client); `refreshLab`/`resetLab` serialize behind it.
    */
-  loadLab(doc: LabDoc): void;
+  loadLab(doc: LabDoc, bindings?: LessonBinding[]): void;
   /** Re-grade every objective, replacing `labResults` with the verdicts. */
   refreshLab(): Promise<void>;
   /**
@@ -288,6 +291,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         set((s) => ({ logs: [...s.logs, String(err)] }));
       }
       set({ labResults: results });
+      onLabResults(results, get().lessonBindings);
       syncLabLogs();
     }
 
@@ -311,6 +315,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       pendingPort: null,
       labDoc: null,
       labResults: [],
+      lessonBindings: [],
       labLogs: [],
 
       addDevice(kind) {
@@ -459,7 +464,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         }
       },
 
-      loadLab(doc) {
+      loadLab(doc, bindings = []) {
         labRunner = new LabRunner(doc);
         // The runner's init strips `cell`/`rot` (UI placement), so mirror
         // the lab's placement into the store's map and rebuild the cable
@@ -486,6 +491,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         set({
           labDoc: doc,
           labResults: [],
+          lessonBindings: bindings,
           labLogs: [],
           devices,
           selectedId: null,
