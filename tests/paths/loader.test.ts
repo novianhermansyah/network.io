@@ -118,16 +118,19 @@ describe("content loaders", () => {
 
     // Real shipped labs under content/en/labs/ load and validate via getSampleLabs.
     const realEn = getSampleLabs("en");
-    expect(realEn).toHaveLength(3);
+    expect(realEn).toHaveLength(5);
     expect(realEn).toEqual(SAMPLE_LABS);
     expect(getSampleLabs("id")).toEqual(realEn);
 
     // Historical sample order (index-based picker selection depends on it):
-    // success-criterion, vlan-basics, static-routing — and identical per locale.
+    // success-criterion, vlan-basics, static-routing first, then the newer
+    // labs appended alphabetically — and identical per locale.
     expect(realEn.map((l) => l.meta.title)).toEqual([
       "Inter-VLAN Routing with Router-on-a-Stick",
       "VLAN Basics: PC-to-PC Connectivity",
       "Static Routing Between Two LANs",
+      "Host Addressing and the Default Gateway",
+      "VLAN Trunking Between Two Switches",
     ]);
     expect(getSampleLabs("id").map((l) => l.meta.title)).toEqual(
       realEn.map((l) => l.meta.title),

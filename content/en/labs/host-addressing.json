@@ -1,0 +1,118 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Host Addressing and the Default Gateway",
+    "difficulty": 1,
+    "tags": ["addressing", "gateway"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "R1", "kind": "router", "cell": [1, 0] },
+      { "id": "R2", "kind": "router", "cell": [2, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "R2", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.12.1 255.255.255.0",
+      "exit",
+      "ip route 10.0.2.0/24 10.0.12.2",
+      "end"
+    ],
+    "R2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.12.2 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.2.1 255.255.255.0",
+      "exit",
+      "ip route 10.0.1.0/24 10.0.12.1",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "address-pc1",
+      "title": "Give PC1 its IP address",
+      "text": "The routers in this topology are fully configured: R1 Gi0/0 is\n10.0.1.1/24 (PC1's future gateway), R2 Gi0/1 is 10.0.2.1/24 (PC2's), and\nboth routers already hold static routes for the other side's subnet. The\nhosts, though, have no addressing at all — nothing on this network works\nuntil the PCs get their addresses.\n\nOn PC1's console:\n\nip address 10.0.1.10 255.255.255.0\n\nThen check your work with show ip: the address and mask must both appear.",
+      "check": {
+        "type": "state",
+        "device": "PC1",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.1.10"
+      }
+    },
+    {
+      "id": "pc1-gateway",
+      "title": "Point PC1 at its default gateway",
+      "text": "PC1's subnet is 10.0.1.0/24, and everything outside it is reached\nthrough the router's local address: 10.0.1.1. A host without a default\ngateway can only talk to its own subnet — so even with a correct address,\nPC1 cannot reach PC2 yet.\n\nOn PC1's console:\n\nip default-gateway 10.0.1.1\n\nConfirm again with show ip: the gateway line must read 10.0.1.1.",
+      "check": {
+        "type": "state",
+        "device": "PC1",
+        "path": "gateway",
+        "op": "eq",
+        "value": "10.0.1.1"
+      }
+    },
+    {
+      "id": "address-pc2",
+      "title": "Give PC2 its address and gateway",
+      "text": "Now address the far host. PC2 sits in 10.0.2.0/24 behind R2, so it\ntakes an address from that subnet and uses R2's local address as its\ngateway.\n\nOn PC2's console:\n\nip address 10.0.2.10 255.255.255.0\nip default-gateway 10.0.2.1\n\nCheck with show ip: PC2 must show 10.0.2.10 with gateway 10.0.2.1.",
+      "check": {
+        "type": "state",
+        "device": "PC2",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.2.10"
+      }
+    },
+    {
+      "id": "cross-subnet-ping",
+      "title": "Verify cross-subnet connectivity",
+      "text": "With both hosts addressed and pointing at their routers, the full\npath exists: PC1 to R1, R1 to R2 (via the static route), R2 to PC2 — and\nthe reply back the same way.\n\nOn PC1's console, run:\n\nping 10.0.2.10\n\nThe ping should end with \"Success rate is 100 percent (5/5)\". A cross-\nsubnet ping that fails usually means a missing gateway on one side.",
+      "check": { "type": "connectivity", "from": "PC1", "to": "PC2" }
+    }
+  ],
+  "hints": [
+    {
+      "for": "address-pc1",
+      "text": "PCs are configured straight from their console — no enable ladder. The address command is ip address <ip> <mask>; use the subnet's own range: 10.0.1.0/24 for PC1."
+    },
+    {
+      "for": "pc1-gateway",
+      "text": "The default gateway is always the router's LOCAL interface address on the host's own segment: 10.0.1.1, not the far router or the router-to-router link."
+    },
+    {
+      "for": "address-pc2",
+      "text": "Same recipe on PC2: ip address 10.0.2.10 255.255.255.0, then ip default-gateway 10.0.2.1. Both commands are needed — an address without a gateway cannot leave the subnet."
+    },
+    {
+      "for": "cross-subnet-ping",
+      "text": "From PC1: ping 10.0.2.10. Both hops are already routed statically (R1 -> 10.0.12.2, R2 -> 10.0.12.1), so the only missing pieces were the host addressing."
+    }
+  ]
+}

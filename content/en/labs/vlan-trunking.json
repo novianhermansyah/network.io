@@ -1,0 +1,96 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "VLAN Trunking Between Two Switches",
+    "difficulty": 2,
+    "tags": ["vlan", "trunk"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC-A", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "SW2", "kind": "switch", "cell": [2, 0] },
+      { "id": "PC-B", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "SW2", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW2", "port": "Gi0/2" },
+        "b": { "deviceId": "PC-B", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC-A": ["ip address 10.10.0.10 255.255.255.0"],
+    "PC-B": ["ip address 10.10.0.11 255.255.255.0"],
+    "SW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/1",
+      "switchport mode access",
+      "switchport access vlan 10",
+      "end"
+    ],
+    "SW2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/2",
+      "switchport mode access",
+      "switchport access vlan 10",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "sw1-uplink-trunk",
+      "title": "Turn SW1's uplink into a trunk",
+      "text": "Both PCs sit in `VLAN` 10 (the access ports are already set), but the\nlink between the two switches is still an access port in its default\nstate, so VLAN 10 traffic cannot cross it. A switch-to-switch link that\nmust carry more than one VLAN is a trunk.\n\nOn SW1:\n\nenable\nconfigure terminal\ninterface Gi0/2\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nend\n\nThe `allowed` list says which VLANs may ride this trunk. Confirm with\nshow interfaces: Gi0/2 should read trunk, allowed 10,20.",
+      "check": {
+        "type": "state",
+        "device": "SW1",
+        "path": "interfaces[Gi0/2].mode",
+        "op": "eq",
+        "value": "trunk"
+      }
+    },
+    {
+      "id": "sw2-uplink-trunk",
+      "title": "Turn SW2's uplink into a trunk",
+      "text": "Trunking must be configured on BOTH ends of the link. SW2's port\nGi0/1 is the far side of the same cable, and it needs the same treatment\nor the tagged frames are dropped on arrival.\n\nOn SW2:\n\nenable\nconfigure terminal\ninterface Gi0/1\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nend\n\nConfirm with show interfaces: Gi0/1 should read trunk, allowed 10,20.",
+      "check": {
+        "type": "state",
+        "device": "SW2",
+        "path": "interfaces[Gi0/1].mode",
+        "op": "eq",
+        "value": "trunk"
+      }
+    },
+    {
+      "id": "cross-switch-ping",
+      "title": "Verify PC-A reaches PC-B across the trunk",
+      "text": "With both uplinks trunked and allowed to carry `VLAN` 10, the two\nPCs share one broadcast domain across the two switches. PC-A is\n10.10.0.10 and PC-B is 10.10.0.11, so they are in the same subnet and\nneed no gateway to reach each other.\n\nOn PC-A's console, run:\n\nping 10.10.0.11\n\nThe ping should end with \"Success rate is 100 percent (5/5)\". If it does\nnot, re-check that BOTH uplinks are trunks allowed to carry VLAN 10.",
+      "check": { "type": "connectivity", "from": "PC-A", "to": "PC-B" }
+    }
+  ],
+  "hints": [
+    {
+      "for": "sw1-uplink-trunk",
+      "text": "The uplink ladder is: switchport mode trunk, then switchport trunk allowed vlan 10,20. An access port (the default) carries only one VLAN, so it cannot move tagged frames between VLANs."
+    },
+    {
+      "for": "sw2-uplink-trunk",
+      "text": "Mirror the SW1 configuration on SW2 port Gi0/1: switchport mode trunk, then switchport trunk allowed vlan 10,20. A trunk only works when both ends agree."
+    },
+    {
+      "for": "cross-switch-ping",
+      "text": "ping 10.10.0.11 from PC-A. The frame must be tagged with VLAN 10 on the trunk, cross to SW2, come out untagged on the access port, and reach PC-B. A 100 percent rate means both trunks carry VLAN 10."
+    }
+  ]
+}

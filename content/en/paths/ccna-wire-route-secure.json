@@ -1,0 +1,146 @@
+{
+  "schema": "netpath/1",
+  "id": "ccna-wire-route-secure",
+  "title": "Cisco CCNA: Wire It, Route It, Secure It",
+  "subtitle": "Cisco · Associate",
+  "description": "A hands-on starter path through the core CCNA 200-301 domains. Read short concept lessons, then prove the skill in a guided CLI lab: connect and segment hosts, address them, route between subnets, and verify it all with pings.",
+  "courses": [
+    {
+      "id": "network-fundamentals",
+      "title": "Network Fundamentals",
+      "lessons": [
+        {
+          "id": "what-is-a-network",
+          "type": "text",
+          "title": "What is a network?",
+          "body": "## What is a network?\n\nA network is two or more devices that exchange data. Every network you will ever administer is built from three kinds of building blocks: hosts (the devices that send and receive — PCs, servers, phones), interconnects (cables, Wi-Fi links, the switches and routers that carry traffic between them), and a set of rules that decide how data moves.\n\nIn this lab environment you will meet the three device kinds of the working world: a `pc`, a `switch`, and a `router`. A `switch` moves frames inside one broadcast domain; a `router` moves packets between broadcast domains. Keep those two layers straight and almost every later topic falls into place — layer 2 is switches, layer 3 is routers."
+        },
+        {
+          "id": "frames-addresses-packets",
+          "type": "text",
+          "title": "Frames, addresses, and packets",
+          "body": "## Frames, addresses, and packets\n\nWhen a host sends `ping 10.0.10.11`, the journey starts with an addressing decision. Each device has a MAC address — a layer-2 hardware address burned into the interface — and an IP address, the layer-3 address you assign in the CLI. Frames carry MACs; packets carry IPs. A switch forwards on the destination MAC. A router forwards on the destination IP.\n\nThe handshake that ties them together is `ARP`: a device that knows the IP of its gateway but not the MAC asks the segment who-has and learns the answer by watching. The `show arp` command on any device prints the current table. If a ping goes out and never comes back, the first suspects are the two tables that bind address to hardware: `ARP` on the host, the MAC table on the switch.\n\n- A frame crosses a switch on the same subnet, untagged or tagged.\n- A packet crosses a router between subnets, decremented by one hop.\n- `ping` is the cheapest end-to-end test of all of it at once."
+        },
+        {
+          "id": "lab-vlan-basics",
+          "type": "lab",
+          "title": "Hands-on: VLAN basics",
+          "lab": "vlan-basics",
+          "body": "First real lab: two PCs, one switch, one VLAN. You will assign the switch access ports to VLAN 10 and verify that the two hosts reach each other with a same-VLAN ping."
+        }
+      ]
+    },
+    {
+      "id": "network-access",
+      "title": "Network Access",
+      "lessons": [
+        {
+          "id": "vlans-and-segmentation",
+          "type": "text",
+          "title": "VLANs: segmenting the broadcast domain",
+          "body": "## Why VLANs exist\n\nA single switch with everything on one port group is one big broadcast domain. Every broadcast, every `ARP` request, every MAC-table entry belongs to everyone. VLANs slice that broadcast domain into logical groups without buying more hardware: port `Gi0/1` can belong to VLAN 10 while `Gi0/2` belongs to VLAN 20, and frames never cross the boundary unless a router steps in.\n\nThe two port modes you will configure are:\n\n- Access: `switchport mode access` plus `switchport access vlan <id>`. The port carries exactly one VLAN, untagged. This is what a host port should be.\n- Trunk: `switchport mode trunk` plus `switchport trunk allowed vlan <ids>`. The port carries many VLANs, tagged with 802.1Q. This is what a switch-to-switch or switch-to-router uplink should be.\n\nThe command `show vlan` on any switch prints the port-to-VLAN table, and it is the first thing to read when a `ping` mysteriously fails: the port is probably in the wrong mode or the wrong VLAN."
+        },
+        {
+          "id": "lab-vlan-trunking",
+          "type": "lab",
+          "title": "Hands-on: trunk between two switches",
+          "lab": "vlan-trunking",
+          "body": "Trunks must be configured on BOTH ends of the link. Here you will make the uplinks of two switches carry VLAN 10 and 20, and verify a host on switch 1 reaches a host on switch 2 through the trunk."
+        }
+      ]
+    },
+    {
+      "id": "ip-connectivity",
+      "title": "IP Connectivity",
+      "lessons": [
+        {
+          "id": "ip-addressing-subnets",
+          "type": "text",
+          "title": "IP addressing and subnets",
+          "body": "## A host needs two things\n\nEvery host on an IPv4 network carries exactly two values that decide where it can talk: an address — `ip address 10.0.1.10 255.255.255.0` sets both the address and the mask — and a default gateway, set with `ip default-gateway 10.0.1.1`.\n\nThe mask says how much of the address is network and how much is host. With `255.255.255.0` (a `/24`), the first 24 bits are network and the last 8 are host, so `10.0.1.0/24` holds addresses from `10.0.1.1` through `10.0.1.254`. Two hosts on the same `/24` ping each other directly — the frame never leaves the subnet. Two hosts on different subnets need a router, and that router's local address on each segment is the default gateway of the hosts on that segment.\n\nThe classic failure pattern: address and gateway both set, but the gateway points at the wrong router interface. `show ip` on the host prints both values, and a ping to a host in the same subnet succeeding while a ping to a host in another subnet failing is the tell that your default gateway is the broken piece."
+        },
+        {
+          "id": "lab-host-addressing",
+          "type": "lab",
+          "title": "Hands-on: address the hosts, verify the gateway",
+          "lab": "host-addressing",
+          "body": "The routers are already routed; the hosts are unaddressed. Give each PC its address and default gateway, then prove the cross-subnet ping succeeds."
+        },
+        {
+          "id": "static-routing",
+          "type": "text",
+          "title": "Static routes",
+          "body": "## Routers forward to what they know\n\nA router's routing table (`show ip route`) lists every network it will forward into. Two kinds of entries appear: `C` for directly-connected (learned from an interface that has an IP address) and `S` for static (written by an administrator with `ip route`).\n\nThe static-route command takes a prefix and a next hop:\n\nip route 10.0.2.0/24 10.0.12.2\n\nThis says: for any packet destined to `10.0.2.0/24`, forward it to `10.0.12.2`, the address of the neighboring router on the link we share. The `via` string you see in `show ip route` is exactly that next hop.\n\nA common beginner mistake: configure the forward direction and forget the return. If `R1` can route to `10.0.2.0/24` but `R2` has no route back to `10.0.1.0/24`, pings go out and replies are dropped. A symmetric pair of statics is the minimum working recipe for two routers with two remote subnets each — which is exactly the shape of the next lab."
+        },
+        {
+          "id": "lab-static-routing",
+          "type": "lab",
+          "title": "Hands-on: static routes between two LANs",
+          "lab": "static-routing",
+          "body": "Two LANs, two routers, one link between them. Write the two static routes and confirm the cross-LAN ping succeeds in both directions."
+        }
+      ]
+    },
+    {
+      "id": "ip-services",
+      "title": "IP Services",
+      "lessons": [
+        {
+          "id": "inter-vlan-routing",
+          "type": "text",
+          "title": "Inter-VLAN routing: router-on-a-stick",
+          "body": "## Making VLANs talk to each other\n\nA VLAN is a wall: hosts in VLAN 10 cannot reach hosts in VLAN 20 without a layer-3 device stepping in. The classic design — router-on-a-stick — puts that step on a single router interface that carries tagged frames for several VLANs at once.\n\nThe trick is the subinterface. Instead of `interface Gi0/0`, you create `interface Gi0/0.10` and `interface Gi0/0.20` on the same physical port. Each subinterface is bound to its VLAN with:\n\nencapsulation dot1Q 10\nip address 10.0.10.1 255.255.255.0\n\nThe subinterface number must match the encapsulated VLAN — that is the `encapVlan` value you will verify in the lab. The switch ports facing the router are trunks, the switch ports facing hosts are access ports in their own VLAN, and each subinterface is the default gateway of its VLAN. Get one of those pieces wrong and the hosts in that VLAN are stranded."
+        },
+        {
+          "id": "lab-inter-vlan",
+          "type": "lab",
+          "title": "Hands-on: router-on-a-stick",
+          "lab": "success-criterion-inter-vlan",
+          "body": "Two departments on two switches, two VLANs on two trunks, one router. Configure the two subinterfaces and prove the cross-VLAN ping."
+        }
+      ]
+    },
+    {
+      "id": "security-fundamentals",
+      "title": "Security Fundamentals",
+      "lessons": [
+        {
+          "id": "segments-limits-trust",
+          "type": "text",
+          "title": "Segmentation as a security boundary",
+          "body": "## The first security control is the network itself\n\nBefore any firewall or ACL, the strongest control is segmentation: if two systems cannot reach each other, they do not need to be authenticated against each other. VLANs are the workhorse of that segmentation — the same physical switch, several broadcast domains, no traffic between them except where you explicitly allow it.\n\nThree habits make segmentation pay off:\n\n- Give every switchport a named VLAN, not the default. A default VLAN 1 access port is where the first host of a flat network lives — and where an attacker's first plug lands.\n- Make switch-to-switch links trunks with an explicit `allowed` list (`switchport trunk allowed vlan 10,20`), not all.\n- Keep `show vlan` and `show mac-address-table` as your two diagnostic commands: one tells you which VLAN each port belongs to, the other tells you which hosts the switch actually saw on which port.\n\nThe trunk lab you did in the Network Access course is the hands-on proof: two hosts in the same VLAN reach each other across two switches, and a host in a different VLAN does not. That asymmetry is the segmentation working."
+        }
+      ]
+    },
+    {
+      "id": "automation-programmability",
+      "title": "Automation & Programmability",
+      "lessons": [
+        {
+          "id": "cli-as-programming-surface",
+          "type": "text",
+          "title": "The CLI as a scripting surface",
+          "body": "## Why the CLI still matters\n\nEvery device in this lab environment is driven by the CLI — the same IOS-style prompt you would see on a real Cisco box: `enable`, `configure terminal`, `interface Gi0/1`, `switchport access vlan 10`. The CLI is not just a human tool; it is also the smallest automation surface. A script that types the same commands a human would type is already an automation.\n\nTwo commands you will use constantly in later labs are `show running-config` on a router and `show interfaces` on a switch. Both print the current state of the device as a readable, diff-able block of text — exactly what you want when you are comparing a device against a known-good baseline.\n\nThe habits that pay off:\n\n- Always know which mode you are in: user, privileged, config, and config-if. A command that fails usually means the wrong mode.\n- `exit` goes up one level; `end` jumps straight back to privileged. Use them deliberately.\n- `show` is read-only. Every `show` you run is a safe operation — you can never break the device by looking at it."
+        }
+      ]
+    },
+    {
+      "id": "verification-troubleshooting",
+      "title": "Network Verification & Troubleshooting",
+      "lessons": [
+        {
+          "id": "verification-ladder",
+          "type": "text",
+          "title": "The verification ladder",
+          "body": "## When a ping fails, climb from the bottom up\n\nThe `ping` command is the top of the ladder, but a failed ping tells you nothing about why. The verification ladder walks from the physical layer up:\n\n- Layer 1: is the cable there? `show interfaces` prints an up/down line per port; a down port means no link.\n- Layer 2: is the port in the right VLAN? `show vlan` on a switch prints the port-to-VLAN table. Two hosts that should reach each other are usually in different VLANs by accident.\n- Layer 3: does each host have an address and a gateway? `show ip` on a host prints both. `show ip route` on a router prints the whole table.\n\nThe order matters. You cannot debug a missing route if the port is down, and you cannot debug a wrong VLAN if the host has no address. The labs in this path each close with a `ping` — and the habit to take with you is to run the `show` commands in order the moment a ping fails, starting at the physical layer and working up."
+        },
+        {
+          "id": "final-lab-recheck",
+          "type": "text",
+          "title": "Stress-test the full path",
+          "body": "## One more pass through everything\n\nYou have now done every hands-on lab in this path: VLAN basics, trunking, host addressing, static routing, and router-on-a-stick. This final lesson is a short checklist to re-run against any topology you open:\n\n- Access ports are in their own VLAN, and `show vlan` confirms it.\n- Trunk ports are in trunk mode with an explicit `allowed` list, not all.\n- Every host has an address in its own subnet and a default gateway pointing at the router interface on that subnet.\n- Every router has the routes it needs — directly connected or static — in both directions.\n- A `ping` from the far host to the near host succeeds, and the reply succeeds too.\n\nIf all five boxes are ticked, the loop you have just walked — wire, segment, address, route, verify — is the core loop of network engineering, and the labs in this path are the proof that you can drive it by hand."
+        }
+      ]
+    }
+  ]
+}

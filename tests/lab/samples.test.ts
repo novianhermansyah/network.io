@@ -15,6 +15,8 @@ import { parseLab } from "../../src/lab/schema";
 import staticRoutingJson from "../../content/en/labs/static-routing.json";
 import successCriterionJson from "../../content/en/labs/success-criterion-inter-vlan.json";
 import vlanBasicsJson from "../../content/en/labs/vlan-basics.json";
+import vlanTrunkingJson from "../../content/en/labs/vlan-trunking.json";
+import hostAddressingJson from "../../content/en/labs/host-addressing.json";
 
 /** The ok variant of a response; throws with the host error otherwise. */
 function ok(res: WorkerResponse): Extract<WorkerResponse, { ok: true }> {
@@ -58,11 +60,15 @@ function solve(host: SimHost, runner: LabRunner, solution: Solution) {
 describe("sample labs", () => {
   it("all sample labs parse cleanly", () => {
     // The shipped JSON files are valid netlab/1 documents (a problem throws).
-    const docs = [successCriterionJson, vlanBasicsJson, staticRoutingJson].map(
-      (json) => parseLab(json),
-    );
-    // SAMPLE_LABS parses each at module load and holds exactly these three.
-    expect(SAMPLE_LABS).toHaveLength(3);
+    const docs = [
+      successCriterionJson,
+      vlanBasicsJson,
+      staticRoutingJson,
+      vlanTrunkingJson,
+      hostAddressingJson,
+    ].map((json) => parseLab(json));
+    // SAMPLE_LABS parses each at module load and holds exactly these five.
+    expect(SAMPLE_LABS).toHaveLength(5);
     for (const doc of docs) expect(SAMPLE_LABS).toContainEqual(doc);
 
     // Pinned starter content: the success-criterion lab (Task 7's topology).
@@ -137,8 +143,50 @@ describe("sample labs", () => {
       },
     ]);
 
+    // vlan-trunking: two uplinks → trunks carrying VLANs 10,20, then a
+    // cross-switch same-VLAN ping (the trunks are the work; PCs/switches
+    // come pre-addressed in initialConfig).
+    const vlanTrunking = byTitle("VLAN Trunking Between Two Switches");
+    expect(vlanTrunking.meta.difficulty).toBe(2);
+    expect(vlanTrunking.meta.tags).toEqual(["vlan", "trunk"]);
+    expect(vlanTrunking.objectives.map((o) => o.check)).toEqual([
+      {
+        type: "state",
+        device: "SW1",
+        path: "interfaces[Gi0/2].mode",
+        op: "eq",
+        value: "trunk",
+      },
+      {
+        type: "state",
+        device: "SW2",
+        path: "interfaces[Gi0/1].mode",
+        op: "eq",
+        value: "trunk",
+      },
+      { type: "connectivity", from: "PC-A", to: "PC-B" },
+    ]);
+
+    // host-addressing: PCs are unaddressed; give each its ip + gateway,
+    // then verify the cross-subnet ping (routers come pre-routed).
+    const hostAddressing = byTitle("Host Addressing and the Default Gateway");
+    expect(hostAddressing.meta.difficulty).toBe(1);
+    expect(hostAddressing.meta.tags).toEqual(["addressing", "gateway"]);
+    expect(hostAddressing.objectives.map((o) => o.check)).toEqual([
+      { type: "state", device: "PC1", path: "ip", op: "eq", value: "10.0.1.10" },
+      {
+        type: "state",
+        device: "PC1",
+        path: "gateway",
+        op: "eq",
+        value: "10.0.1.1",
+      },
+      { type: "state", device: "PC2", path: "ip", op: "eq", value: "10.0.2.10" },
+      { type: "connectivity", from: "PC1", to: "PC2" },
+    ]);
+
     // Real multi-line guide text per objective, plus at least one hint each.
-    for (const doc of [interVlan, vlanBasics, staticRouting]) {
+    for (const doc of [interVlan, vlanBasics, staticRouting, vlanTrunking, hostAddressing]) {
       for (const o of doc.objectives) {
         expect(o.text.split("\n").length).toBeGreaterThan(1);
         expect(doc.hints?.some((h) => h.for === o.id)).toBe(true);
