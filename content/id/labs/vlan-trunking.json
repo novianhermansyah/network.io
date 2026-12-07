@@ -1,0 +1,96 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "VLAN Trunking Antara Dua Switch",
+    "difficulty": 2,
+    "tags": ["vlan", "trunk"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC-A", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "SW2", "kind": "switch", "cell": [2, 0] },
+      { "id": "PC-B", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "SW2", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW2", "port": "Gi0/2" },
+        "b": { "deviceId": "PC-B", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC-A": ["ip address 10.10.0.10 255.255.255.0"],
+    "PC-B": ["ip address 10.10.0.11 255.255.255.0"],
+    "SW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/1",
+      "switchport mode access",
+      "switchport access vlan 10",
+      "end"
+    ],
+    "SW2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/2",
+      "switchport mode access",
+      "switchport access vlan 10",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "sw1-uplink-trunk",
+      "title": "Ubah uplink SW1 menjadi trunk",
+      "text": "Kedua PC berada di VLAN 10 (port access sudah disetel), tetapi tautan\nantara dua switch masih berupa port access dalam kondisi default, sehingga\nlalu lintas VLAN 10 tak bisa melintasinya. Tautan switch-ke-switch yang\nharus membawa lebih dari satu VLAN adalah trunk.\n\nDi SW1:\n\nenable\nconfigure terminal\ninterface Gi0/2\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nend\n\nDaftar allowed menentukan VLAN mana yang boleh melintasi trunk ini.\nKonfirmasi dengan show interfaces: Gi0/2 harus terbaca trunk, allowed 10,20.",
+      "check": {
+        "type": "state",
+        "device": "SW1",
+        "path": "interfaces[Gi0/2].mode",
+        "op": "eq",
+        "value": "trunk"
+      }
+    },
+    {
+      "id": "sw2-uplink-trunk",
+      "title": "Ubah uplink SW2 menjadi trunk",
+      "text": "Trunking harus dikonfigurasi di KEDUA ujung tautan. Port SW2\nGi0/1 adalah sisi terjauh dari kabel yang sama, dan butuh perlakuan yang\nsama atau frame ber-tag akan dibuang saat tiba.\n\nDi SW2:\n\nenable\nconfigure terminal\ninterface Gi0/1\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nend\n\nKonfirmasi dengan show interfaces: Gi0/1 harus terbaca trunk, allowed 10,20.",
+      "check": {
+        "type": "state",
+        "device": "SW2",
+        "path": "interfaces[Gi0/1].mode",
+        "op": "eq",
+        "value": "trunk"
+      }
+    },
+    {
+      "id": "cross-switch-ping",
+      "title": "Verifikasi PC-A menjangkau PC-B lintas trunk",
+      "text": "Dengan kedua uplink sudah trunk dan diizinkan membawa VLAN 10, kedua\nPC berbagi satu broadcast domain lintas dua switch. PC-A adalah\n10.10.0.10 dan PC-B adalah 10.10.0.11, jadi mereka dalam subnet yang\nsama dan tak butuh gateway untuk menjangkau satu sama lain.\n\nDi konsol PC-A, jalankan:\n\nping 10.10.0.11\n\nPing harus berujung pada \"Success rate is 100 percent (5/5)\". Jika\ntidak, periksa ulang bahwa KEDUA uplink adalah trunk yang diizinkan\nmembawa VLAN 10.",
+      "check": { "type": "connectivity", "from": "PC-A", "to": "PC-B" }
+    }
+  ],
+  "hints": [
+    {
+      "for": "sw1-uplink-trunk",
+      "text": "Tangga uplink-nya: switchport mode trunk, lalu switchport trunk allowed vlan 10,20. Port access (default) hanya membawa satu VLAN, jadi tak bisa memindahkan frame ber-tag antar VLAN."
+    },
+    {
+      "for": "sw2-uplink-trunk",
+      "text": "Salin konfigurasi SW1 di port Gi0/1 SW2: switchport mode trunk, lalu switchport trunk allowed vlan 10,20. Trunk hanya bekerja saat kedua ujung sepakat."
+    },
+    {
+      "for": "cross-switch-ping",
+      "text": "ping 10.10.0.11 dari PC-A. Frame harus ber-tag VLAN 10 di trunk, melintas ke SW2, keluar tanpa tag di port access, dan sampai ke PC-B. Rasio 100 persen berarti kedua trunk membawa VLAN 10."
+    }
+  ]
+}

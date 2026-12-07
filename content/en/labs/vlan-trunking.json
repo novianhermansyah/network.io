@@ -51,7 +51,7 @@
     {
       "id": "sw1-uplink-trunk",
       "title": "Turn SW1's uplink into a trunk",
-      "text": "Both PCs sit in `VLAN` 10 (the access ports are already set), but the\nlink between the two switches is still an access port in its default\nstate, so VLAN 10 traffic cannot cross it. A switch-to-switch link that\nmust carry more than one VLAN is a trunk.\n\nOn SW1:\n\nenable\nconfigure terminal\ninterface Gi0/2\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nend\n\nThe `allowed` list says which VLANs may ride this trunk. Confirm with\nshow interfaces: Gi0/2 should read trunk, allowed 10,20.",
+      "text": "Both PCs sit in VLAN 10 (the access ports are already set), but the\nlink between the two switches is still an access port in its default\nstate, so VLAN 10 traffic cannot cross it. A switch-to-switch link that\nmust carry more than one VLAN is a trunk.\n\nOn SW1:\n\nenable\nconfigure terminal\ninterface Gi0/2\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nend\n\nThe allowed list says which VLANs may ride this trunk. Confirm with\nshow interfaces: Gi0/2 should read trunk, allowed 10,20.",
       "check": {
         "type": "state",
         "device": "SW1",
@@ -75,7 +75,7 @@
     {
       "id": "cross-switch-ping",
       "title": "Verify PC-A reaches PC-B across the trunk",
-      "text": "With both uplinks trunked and allowed to carry `VLAN` 10, the two\nPCs share one broadcast domain across the two switches. PC-A is\n10.10.0.10 and PC-B is 10.10.0.11, so they are in the same subnet and\nneed no gateway to reach each other.\n\nOn PC-A's console, run:\n\nping 10.10.0.11\n\nThe ping should end with \"Success rate is 100 percent (5/5)\". If it does\nnot, re-check that BOTH uplinks are trunks allowed to carry VLAN 10.",
+      "text": "With both uplinks trunked and allowed to carry VLAN 10, the two\nPCs share one broadcast domain across the two switches. PC-A is\n10.10.0.10 and PC-B is 10.10.0.11, so they are in the same subnet and\nneed no gateway to reach each other.\n\nOn PC-A's console, run:\n\nping 10.10.0.11\n\nThe ping should end with \"Success rate is 100 percent (5/5)\". If it does\nnot, re-check that BOTH uplinks are trunks allowed to carry VLAN 10.",
       "check": { "type": "connectivity", "from": "PC-A", "to": "PC-B" }
     }
   ],

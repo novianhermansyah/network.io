@@ -13,7 +13,7 @@ import { useState } from "react";
 import type { CSSProperties } from "react";
 import { useStore } from "zustand";
 import type { DeviceKind } from "../core/types";
-import { availableLangs, t, useLang, type TKey } from "../i18n";
+import { availableLangs, nativeNames, t, useLang, type TKey } from "../i18n";
 import { authAvailable, signOut } from "../services/auth";
 import { defaultStore } from "./state/topologyStore";
 import { Dashboard } from "./Dashboard";
@@ -283,7 +283,7 @@ function LanguagePicker() {
     >
       {availableLangs().map((code) => (
         <option key={code} value={code}>
-          {code}
+          {nativeNames[code] ?? code}
         </option>
       ))}
     </select>

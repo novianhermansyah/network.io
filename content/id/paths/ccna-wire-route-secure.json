@@ -1,0 +1,146 @@
+{
+  "schema": "netpath/1",
+  "id": "ccna-wire-route-secure",
+  "title": "Cisco CCNA: Wire It, Route It, Secure It",
+  "subtitle": "Cisco · Associate",
+  "description": "Jalur starter praktis yang menelusuri domain inti CCNA 200-301. Baca pelajaran konsep singkat, lalu buktikan skill-nya di lab CLI yang terarah: menghubungkan dan memsegmentasikan host, memberi alamat, merutekan antar subnet, dan memverifikasinya semua dengan ping.",
+  "courses": [
+    {
+      "id": "network-fundamentals",
+      "title": "Dasar-Dasar Jaringan",
+      "lessons": [
+        {
+          "id": "what-is-a-network",
+          "type": "text",
+          "title": "Apa itu jaringan?",
+          "body": "## Apa itu jaringan?\n\nJaringan adalah dua atau lebih perangkat yang saling bertukar data. Setiap jaringan yang akan Anda kelola dibangun dari tiga jenis blok pembangun: host (perangkat yang mengirim dan menerima — PC, server, telepon), interkoneksi (kabel, tautan Wi-Fi, switch dan router yang membawa lalu lintas di antara mereka), dan seperangkat aturan yang menentukan bagaimana data bergerak.\n\nDi lingkungan lab ini Anda akan bertemu tiga jenis perangkat dunia kerja: sebuah `pc`, sebuah `switch`, dan sebuah `router`. Sebuah `switch` memindahkan frame di dalam satu broadcast domain; sebuah `router` memindahkan packet antar broadcast domain. Jaga dua layer ini tetap lurus dan hampir semua topik berikutnya akan dengan sendirinya masuk akal — layer 2 adalah switch, layer 3 adalah router."
+        },
+        {
+          "id": "frames-addresses-packets",
+          "type": "text",
+          "title": "Frame, alamat, dan packet",
+          "body": "## Frame, alamat, dan packet\n\nSaat sebuah host menjalankan `ping 10.0.10.11`, perjalanannya dimulai dengan keputusan pengalamatan. Setiap perangkat punya alamat MAC — alamat hardware layer-2 yang tertanam di interface — dan alamat IP, alamat layer-3 yang Anda tetapkan lewat CLI. Frame membawa MAC; packet membawa IP. Switch meneruskan berdasarkan MAC tujuan. Router meneruskan berdasarkan IP tujuan.\n\nJurus yang mengaitkan keduanya adalah `ARP`: perangkat yang tahu IP gateway-nya tetapi belum tahu MAC-nya akan menanyakan segmen tersebut dan mempelajari jawabannya dengan mengamati. Perintah `show arp` di perangkat mana pun menampilkan tabel saat ini. Jika ping keluar dan tak pernah kembali, tersangka pertama adalah dua tabel yang mengaitkan alamat dengan hardware: `ARP` di host, dan tabel MAC di switch.\n\n- Frame melewati switch pada subnet yang sama, tanpa tag atau ber-tag.\n- Packet melewati router antar subnet, dikurangi satu hop.\n- `ping` adalah uji end-to-end termurah dari semuanya sekaligus."
+        },
+        {
+          "id": "lab-vlan-basics",
+          "type": "lab",
+          "title": "Praktik: dasar VLAN",
+          "lab": "vlan-basics",
+          "body": "Lab pertama: dua PC, satu switch, satu VLAN. Anda akan memberi port access switch ke VLAN 10 dan memverifikasi bahwa dua host tersebut saling terjangkau dengan ping same-VLAN."
+        }
+      ]
+    },
+    {
+      "id": "network-access",
+      "title": "Akses Jaringan",
+      "lessons": [
+        {
+          "id": "vlans-and-segmentation",
+          "type": "text",
+          "title": "VLAN: memotong broadcast domain",
+          "body": "## Mengapa VLAN ada\n\nSatu switch dengan semua port dalam satu kelompok adalah satu broadcast domain yang besar. Setiap broadcast, setiap permintaan `ARP`, setiap entri tabel MAC milik semua orang. VLAN memotong broadcast domain itu menjadi kelompok logis tanpa harus membeli hardware tambahan: port `Gi0/1` bisa termasuk VLAN 10 sementara `Gi0/2` termasuk VLAN 20, dan frame tak pernah menyeberangi batasnya kecuali ada router yang masuk.\n\nDua mode port yang akan Anda konfigurasikan:\n\n- Access: `switchport mode access` ditambah `switchport access vlan <id>`. Port membawa tepat satu VLAN, tanpa tag. Inilah yang seharusnya dimiliki port host.\n- Trunk: `switchport mode trunk` ditambah `switchport trunk allowed vlan <ids>`. Port membawa banyak VLAN, ber-tag dengan 802.1Q. Inilah yang seharusnya dimiliki uplink switch-ke-switch atau switch-ke-router.\n\nPerintah `show vlan` di switch mana pun menampilkan tabel port-ke-VLAN, dan inilah yang pertama dibaca saat `ping` tiba-tiba gagal: port kemungkinan berada di mode yang salah atau di VLAN yang salah."
+        },
+        {
+          "id": "lab-vlan-trunking",
+          "type": "lab",
+          "title": "Praktik: trunk di antara dua switch",
+          "lab": "vlan-trunking",
+          "body": "Trunk harus dikonfigurasi di KEDUA ujung tautan. Di sini Anda akan membuat uplink dua switch membawa VLAN 10 dan 20, lalu memverifikasi host di switch 1 menjangkau host di switch 2 lewat trunk."
+        }
+      ]
+    },
+    {
+      "id": "ip-connectivity",
+      "title": "Konektivitas IP",
+      "lessons": [
+        {
+          "id": "ip-addressing-subnets",
+          "type": "text",
+          "title": "Pengalamatan IP dan subnet",
+          "body": "## Sebuah host membutuhkan dua hal\n\nSetiap host di jaringan IPv4 membawa tepat dua nilai yang menentukan ke mana ia bisa berbicara: alamat — `ip address 10.0.1.10 255.255.255.0` menyetel keduanya, alamat dan mask — dan default gateway, diyetel dengan `ip default-gateway 10.0.1.1`.\n\nMask menyatakan berapa bagian alamat yang bersifat network dan berapa bagian yang bersifat host. Dengan `255.255.255.0` (sebuah `/24`), 24 bit pertama adalah network dan 8 bit terakhir adalah host, sehingga `10.0.1.0/24` memuat alamat dari `10.0.1.1` hingga `10.0.1.254`. Dua host dalam satu `/24` yang sama saling ping secara langsung — frame tak pernah keluar subnet. Dua host di subnet berbeda membutuhkan router, dan alamat lokal router di tiap segmen itulah default gateway host pada segmen tersebut.\n\nPola kegagalan klasik: alamat dan gateway sama-sama sudah di-set, tetapi gateway menunjuk ke interface router yang salah. `show ip` di host menampilkan kedua nilai, dan ping ke host dalam subnet yang sama berhasil tetapi ping ke host di subnet lain gagal adalah penanda bahwa default gateway-nya yang rusak."
+        },
+        {
+          "id": "lab-host-addressing",
+          "type": "lab",
+          "title": "Praktik: beri alamat host, verifikasi gateway",
+          "lab": "host-addressing",
+          "body": "Router sudah ter-route; host belum teralamat. Beri tiap PC alamat dan default gateway-nya, lalu buktikan ping lintas-subnet berhasil."
+        },
+        {
+          "id": "static-routing",
+          "type": "text",
+          "title": "Rute statis",
+          "body": "## Router meneruskan ke apa yang ia tahu\n\nTabel routing router (`show ip route`) mendaftar semua jaringan yang akan diteruskannya. Ada dua jenis entri: `C` untuk directly-connected (dipelajari dari interface yang punya alamat IP) dan `S` untuk statis (ditulis oleh administrator dengan `ip route`).\n\nPerintah rute statis menerima sebuah prefix dan sebuah next hop:\n\nip route 10.0.2.0/24 10.0.12.2\n\nIni mengatakan: untuk setiap packet menuju `10.0.2.0/24`, teruskan ke `10.0.12.2`, alamat router tetangga di tautan yang kita bagikan. String `via` yang Anda lihat di `show ip route` adalah tepat next hop tersebut.\n\nKesalahan pemula yang umum: mengonfigurasi arah maju lalu lupa arah balik. Jika `R1` bisa merute ke `10.0.2.0/24` tetapi `R2` tak punya rute balik ke `10.0.1.0/24`, ping keluar tetapi balasan dibuang. Sekumpulan rute statis yang simetris adalah resep minimum yang bekerja untuk dua router dengan dua subnet jauh masing-masing — persis bentuk lab berikutnya."
+        },
+        {
+          "id": "lab-static-routing",
+          "type": "lab",
+          "title": "Praktik: rute statis di antara dua LAN",
+          "lab": "static-routing",
+          "body": "Dua LAN, dua router, satu tautan di antaranya. Tulis dua rute statis lalu pastikan ping lintas-LAN berhasil di kedua arah."
+        }
+      ]
+    },
+    {
+      "id": "ip-services",
+      "title": "Layanan IP",
+      "lessons": [
+        {
+          "id": "inter-vlan-routing",
+          "type": "text",
+          "title": "Routing antar-VLAN: router-on-a-stick",
+          "body": "## Membuat VLAN saling berbicara\n\nVLAN adalah tembok: host di VLAN 10 tak bisa menjangkau host di VLAN 20 tanpa perangkat layer-3 yang masuk. Desain klasik — router-on-a-stick — menempatkan langkah itu di satu interface router yang membawa frame ber-tag untuk beberapa VLAN sekaligus.\n\nKuncinya adalah subinterface. Alih-alih `interface Gi0/0`, Anda membuat `interface Gi0/0.10` dan `interface Gi0/0.20` di port fisik yang sama. Tiap subinterface diikat ke VLAN-nya dengan:\n\nencapsulation dot1Q 10\nip address 10.0.10.1 255.255.255.0\n\nNomor subinterface harus cocok dengan VLAN yang di-encapsulate — itulah nilai `encapVlan` yang akan Anda verifikasi di lab. Port switch yang menghadap router adalah trunk, port menghadap host adalah access port di VLAN-nya masing-masing, dan tiap subinterface adalah default gateway VLAN-nya. Salah satu keping saja keliru dan host di VLAN itu akan terdampar."
+        },
+        {
+          "id": "lab-inter-vlan",
+          "type": "lab",
+          "title": "Praktik: router-on-a-stick",
+          "lab": "success-criterion-inter-vlan",
+          "body": "Dua departemen di dua switch, dua VLAN di dua trunk, satu router. Konfigurasi dua subinterface lalu buktikan ping lintas-VLAN."
+        }
+      ]
+    },
+    {
+      "id": "security-fundamentals",
+      "title": "Dasar-Dasar Keamanan",
+      "lessons": [
+        {
+          "id": "segments-limits-trust",
+          "type": "text",
+          "title": "Segmentasi sebagai batas keamanan",
+          "body": "## Kontrol keamanan pertama adalah jaringan itu sendiri\n\nSebelum firewall atau ACL mana pun, kontrol terkuat adalah segmentasi: jika dua sistem tak bisa saling menjangkau, mereka tak perlu saling mengautentikasi. VLAN adalah tenaga utama segmentasi itu — switch fisik yang sama, beberapa broadcast domain, tanpa lalu lintas di antaranya kecuali di mana Anda eksplisit mengizinkan.\n\nTiga kebiasaan yang membuat segmentasi menguntungkan:\n\n- Beri setiap switchport VLAN bernama, bukan default. Port access VLAN 1 default adalah tempat host pertama jaringan datar berada — dan juga tempat steker pertama penyerang mendarat.\n- Buat tautan switch-ke-switch menjadi trunk dengan daftar `allowed` eksplisit (`switchport trunk allowed vlan 10,20`), bukan all.\n- Jaga `show vlan` dan `show mac-address-table` sebagai dua perintah diagnostik Anda: satu memberi tahu VLAN milik tiap port, yang lain memberi tahu host mana yang benar-benar dilihat switch di port mana.\n\nLab trunk yang Anda lakukan di kursus Akses Jaringan adalah pembuktian praktisnya: dua host dalam VLAN yang sama menjangkau satu sama lain lintas dua switch, dan host di VLAN berbeda tidak. Asimetri itulah segmentasi yang bekerja."
+        }
+      ]
+    },
+    {
+      "id": "automation-programmability",
+      "title": "Otomatisasi & Programabilitas",
+      "lessons": [
+        {
+          "id": "cli-as-programming-surface",
+          "type": "text",
+          "title": "CLI sebagai permukaan scripting",
+          "body": "## Mengapa CLI tetap penting\n\nSetiap perangkat di lingkungan lab ini digerakkan oleh CLI — prompt bergaya IOS yang sama yang akan Anda lihat di kotak Cisco sungguhan: `enable`, `configure terminal`, `interface Gi0/1`, `switchport access vlan 10`. CLI bukan hanya alat manusia; ia juga permukaan otomasi terkecil. Skrip yang mengetik perintah yang sama dengan yang ketik manusia sudah merupakan otomasi.\n\nDua perintah yang akan Anda pakai terus-menerus di lab berikutnya adalah `show running-config` di router dan `show interfaces` di switch. Keduanya menampilkan kondisi perangkat saat ini sebagai blok teks yang terbaca dan bisa di-diff — persis yang Anda mau saat membandingkan perangkat dengan baseline yang diketahui baik.\n\nKebiasaan yang menguntungkan:\n\n- Selalu tahu mode apa yang Anda masuki: user, privileged, config, dan config-if. Perintah yang gagal biasanya karena mode yang salah.\n- `exit` naik satu tingkat; `end` melompat langsung kembali ke privileged. Gunakan keduanya dengan sengaja.\n- `show` hanya-baca. Setiap `show` yang Anda jalankan adalah operasi aman — Anda tak bisa merusak perangkat hanya dengan melihatnya."
+        }
+      ]
+    },
+    {
+      "id": "verification-troubleshooting",
+      "title": "Verifikasi & Pemecahan Masalah Jaringan",
+      "lessons": [
+        {
+          "id": "verification-ladder",
+          "type": "text",
+          "title": "Tangga verifikasi",
+          "body": "## Saat ping gagal, panjat dari bawah ke atas\n\nPerintah `ping` adalah puncak tangga, tetapi ping yang gagal tak memberitahu apa pun soal mengapa. Tangga verifikasi berjalan dari layer fisik ke atas:\n\n- Layer 1: kabelnya ada? `show interfaces` menampilkan baris up/down per port; port yang down berarti tidak ada tautan.\n- Layer 2: port-nya di VLAN yang benar? `show vlan` di switch menampilkan tabel port-ke-VLAN. Dua host yang seharusnya saling terjangkau biasanya tanpa sengaja berada di VLAN berbeda.\n- Layer 3: tiap host punya alamat dan gateway? `show ip` di host menampilkan keduanya. `show ip route` di router menampilkan seluruh tabel.\n\nUrutan itu penting. Anda tak bisa mengdebug rute yang hilang jika port-nya down, dan tak bisa mengdebug VLAN yang salah jika host tak punya alamat. Lab di jalur ini masing-masing ditutup dengan `ping` — dan kebiasaan yang harus Anda bawa adalah menjalankan perintah `show` secara berurutan saat ping gagal, dimulai dari layer fisik dan naik."
+        },
+        {
+          "id": "final-lab-recheck",
+          "type": "text",
+          "title": "Uji penuh jalur secara menyeluruh",
+          "body": "## Satu putaran lagi menelusuri semuanya\n\nAnda baru saja menyelesaikan setiap lab praktis di jalur ini: dasar VLAN, trunking, pengalamatan host, rute statis, dan router-on-a-stick. Pelajaran terakhir ini adalah checklist singkat untuk dijalankan ulang terhadap topologi mana pun yang Anda buka:\n\n- Port access berada di VLAN-nya sendiri, dan `show vlan` mengonfirmasinya.\n- Port trunk berada di mode trunk dengan daftar `allowed` eksplisit, bukan all.\n- Setiap host punya alamat di subnet-nya sendiri dan default gateway yang menunjuk ke interface router di subnet tersebut.\n- Setiap router punya rute yang dibutuhkan — directly connected atau statis — di kedua arah.\n- Sebuah `ping` dari host jauh ke host dekat berhasil, dan balasannya juga berhasil.\n\nJika kelima kotak itu tercentang, putaran yang baru saja Anda telusuri — kabel, segmentasi, alamat, rute, verifikasi — adalah putaran inti rekayasa jaringan, dan lab di jalur ini adalah buktinya bahwa Anda bisa mengemudikannya secara manual."
+        }
+      ]
+    }
+  ]
+}

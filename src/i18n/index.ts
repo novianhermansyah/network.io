@@ -9,6 +9,7 @@
  */
 import { create, type UseBoundStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
+import { id } from "./id";
 
 /**
  * The English dictionary. Its keys form the typed translation contract
@@ -145,13 +146,23 @@ export const en = {
 export type TKey = keyof typeof en;
 
 /**
- * The available language dictionaries, keyed by language code. `en` ships
- * now; the Learning Paths project registers `id` here (mutate this object or
- * extend its literal) and it appears in the picker automatically (the picker
- * lists `Object.keys(dictionaries)`). Exported as part of the Learning Paths
- * contract surface alongside `t` / `TKey` / `useLang`.
+ * The available language dictionaries, keyed by language code. `en` and `id`
+ * ship now; each registered entry appears in the picker automatically (the
+ * picker lists `Object.keys(dictionaries)`). Exported as part of the
+ * Learning Paths contract surface alongside `t` / `TKey` / `useLang`.
  */
-export const dictionaries: Record<string, Record<string, string>> = { en };
+export const dictionaries: Record<string, Record<string, string>> = { en, id };
+
+/**
+ * The picker's display names, keyed by language code — each language shown
+ * in its OWN name (a language picker lists the target language's
+ * endonym, not the reader's). The picker falls back to the code itself for
+ * a dictionary without an entry here.
+ */
+export const nativeNames: Record<string, string> = {
+  en: "English",
+  id: "Bahasa Indonesia",
+};
 
 /** The language codes the picker offers. */
 export function availableLangs(): string[] {

@@ -1,0 +1,92 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Rute Statis Antara Dua LAN",
+    "difficulty": 2,
+    "tags": ["static-routing"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "R1", "kind": "router", "cell": [1, 0] },
+      { "id": "R2", "kind": "router", "cell": [2, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "R2", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.1.10 255.255.255.0", "ip default-gateway 10.0.1.1"],
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.12.1 255.255.255.0",
+      "exit",
+      "end"
+    ],
+    "R2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.12.2 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.2.1 255.255.255.0",
+      "exit",
+      "end"
+    ],
+    "PC2": ["ip address 10.0.2.10 255.255.255.0", "ip default-gateway 10.0.2.1"]
+  },
+  "objectives": [
+    {
+      "id": "r1-static-route",
+      "title": "Tambahkan rute statis di R1",
+      "text": "PC1 (10.0.1.10) dan PC2 (10.0.2.10) berada di belakang dua router\nberbeda dan belum bisa menjangkau satu sama lain. Jaringan sudah dikabelkan\ndan seluruhnya teralamat: R1 Gi0/0 adalah 10.0.1.1/24 (gateway PC1), R1\nGi0/1 adalah 10.0.12.1/24, dan R2 menjawab di tautan bersama dengan\n10.0.12.2/24.\n\nRouter hanya meneruskan ke jaringan yang ia tahu, dan R1 tak punya entri\nuntuk jaringan PC2, 10.0.2.0/24. Ajari R1 dengan rute statis yang menunjuk ke R2:\n\nenable\nconfigure terminal\nip route 10.0.2.0/24 10.0.12.2\nend\n\nNext hop, 10.0.12.2, adalah alamat R2 di tautan antara kedua router.\nKonfirmasi dengan show ip route: 10.0.2.0/24 harus muncul sebagai rute\nstatis (S).",
+      "check": {
+        "type": "config-match",
+        "device": "R1",
+        "path": "routes",
+        "op": "contains",
+        "value": { "prefix": "10.0.2.0/24", "via": "via 10.0.12.2" }
+      }
+    },
+    {
+      "id": "r2-static-route",
+      "title": "Tambahkan rute statis di R2",
+      "text": "Balasan butuh jalan pulang: R2 juga tak punya entri untuk jaringan\nPC1, 10.0.1.0/24. Tambahkan rute statis cerminnya di R2, menunjuk balik ke\nalamat R1 di tautan bersama:\n\nenable\nconfigure terminal\nip route 10.0.1.0/24 10.0.12.1\nend\n\nLalu verifikasi jalur lengkap di PC1:\n\nping 10.0.2.10\n\ndengan harapan \"Success rate is 100 percent (5/5)\" — keluar lewat rute R1,\npulang lewat rute R2.",
+      "check": {
+        "type": "config-match",
+        "device": "R2",
+        "path": "routes",
+        "op": "contains",
+        "value": { "prefix": "10.0.1.0/24", "via": "via 10.0.12.1" }
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "r1-static-route",
+      "text": "ip route <network> <next-hop> masuk di mode konfigurasi global (setelah configure terminal). Next hop-nya adalah interface R2 di tautan antar-router: 10.0.12.2."
+    },
+    {
+      "for": "r2-static-route",
+      "text": "Rute balik mencerminkan yang pertama: ip route 10.0.1.0/24 10.0.12.1 di R2. Kedua rute statis harus ada sebelum ping berhasil di kedua arah."
+    }
+  ]
+}

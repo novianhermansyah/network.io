@@ -29,15 +29,23 @@ describe("i18n", () => {
   });
 
   it("missing_key_falls_back_to_english", () => {
-    // 'id' has no dictionary yet — every lookup falls back to English.
-    useLang.getState().setLang("id");
+    // An unregistered language code has no dictionary → every lookup falls back
+    // to English (id is registered now, so test the fallback path with `xx`).
+    useLang.getState().setLang("xx");
 
-    // A key present in `en` but missing in the active dictionary → English.
+    // A key present in `en` but absent from the active dictionary → English.
     expect(t("nav.paths")).toBe(en["nav.paths"]);
     expect(t("nav.paths")).toBe("Paths");
 
     // A key missing everywhere → the key itself (NEVER blank).
     expect(t("unknown.key")).toBe("unknown.key");
+  });
+
+  it("id_dictionary_resolves_translations", () => {
+    // `id` ships a full dictionary now: lookups resolve to the Indonesian string.
+    useLang.getState().setLang("id");
+    expect(t("nav.paths")).toBe("Jalur");
+    expect(t("home.continue")).toBe("Lanjutkan belajar");
   });
 
   it("lang initialization precedence holds", () => {

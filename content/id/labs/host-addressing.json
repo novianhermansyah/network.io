@@ -1,0 +1,118 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Pengalamatan Host dan Default Gateway",
+    "difficulty": 1,
+    "tags": ["addressing", "gateway"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "R1", "kind": "router", "cell": [1, 0] },
+      { "id": "R2", "kind": "router", "cell": [2, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "R2", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.12.1 255.255.255.0",
+      "exit",
+      "ip route 10.0.2.0/24 10.0.12.2",
+      "end"
+    ],
+    "R2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.12.2 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.2.1 255.255.255.0",
+      "exit",
+      "ip route 10.0.1.0/24 10.0.12.1",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "address-pc1",
+      "title": "Berikan alamat IP ke PC1",
+      "text": "Router pada topologi ini sudah terkonfigurasi sepenuhnya: R1 Gi0/0 adalah\n10.0.1.1/24 (gateway masa depan PC1), R2 Gi0/1 adalah 10.0.2.1/24 (milik PC2), dan\nkedua router sudah memegang rute statis untuk subnet sisi lain. Namun host belum\nmemiliki pengalamatan sama sekali — tak ada yang bekerja di jaringan ini sampai PC\nmemperoleh alamatnya.\n\nDi konsol PC1:\n\nip address 10.0.1.10 255.255.255.0\n\nLalu periksa hasil kerja Anda dengan show ip: alamat dan mask harus keduanya muncul.",
+      "check": {
+        "type": "state",
+        "device": "PC1",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.1.10"
+      }
+    },
+    {
+      "id": "pc1-gateway",
+      "title": "Arahkan PC1 ke default gateway-nya",
+      "text": "Subnet PC1 adalah 10.0.1.0/24, dan segalanya di luar subnet itu\njangkau lewat alamat lokal router: 10.0.1.1. Host tanpa default gateway hanya\nbisa berbicara dengan subnet-nya sendiri — jadi meski alamatnya sudah benar,\nPC1 belum bisa menjangkau PC2.\n\nDi konsol PC1:\n\nip default-gateway 10.0.1.1\n\nKonfirmasi lagi dengan show ip: baris gateway harus terbaca 10.0.1.1.",
+      "check": {
+        "type": "state",
+        "device": "PC1",
+        "path": "gateway",
+        "op": "eq",
+        "value": "10.0.1.1"
+      }
+    },
+    {
+      "id": "address-pc2",
+      "title": "Berikan alamat dan gateway ke PC2",
+      "text": "Sekarang berilah alamat host di sisi terjauh. PC2 berada di\n10.0.2.0/24 di belakang R2, jadi ia mengambil alamat dari subnet itu dan\nmenggunakan alamat lokal R2 sebagai gateway-nya.\n\nDi konsol PC2:\n\nip address 10.0.2.10 255.255.255.0\nip default-gateway 10.0.2.1\n\nPeriksa dengan show ip: PC2 harus menampilkan 10.0.2.10 dengan gateway 10.0.2.1.",
+      "check": {
+        "type": "state",
+        "device": "PC2",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.2.10"
+      }
+    },
+    {
+      "id": "cross-subnet-ping",
+      "title": "Verifikasi konektivitas lintas-subnet",
+      "text": "Dengan kedua host teralamat dan menunjuk ke router mereka, jalur\nlengkap pun ada: PC1 ke R1, R1 ke R2 (lewat rute statis), R2 ke PC2 — dan\nbalasannya kembali lewat jalan yang sama.\n\nDi konsol PC1, jalankan:\n\nping 10.0.2.10\n\nPing harus berujung pada \"Success rate is 100 percent (5/5)\". Ping lintas-\nsubnet yang gagal biasanya berarti ada gateway yang hilang di salah satu sisi.",
+      "check": { "type": "connectivity", "from": "PC1", "to": "PC2" }
+    }
+  ],
+  "hints": [
+    {
+      "for": "address-pc1",
+      "text": "PC dikonfigurasi langsung dari konsolnya — tak butuh tangga enable. Perintah alamatnya adalah ip address <ip> <mask>; gunakan rentang subnet itu sendiri: 10.0.1.0/24 untuk PC1."
+    },
+    {
+      "for": "pc1-gateway",
+      "text": "Default gateway selalu alamat interface LOKAL router di segmen host itu sendiri: 10.0.1.1, bukan router di sisi jauh atau tautan antar-router."
+    },
+    {
+      "for": "address-pc2",
+      "text": "Resep yang sama di PC2: ip address 10.0.2.10 255.255.255.0, lalu ip default-gateway 10.0.2.1. Kedua perintah dibutuhkan — alamat tanpa gateway tak bisa keluar subnet."
+    },
+    {
+      "for": "cross-subnet-ping",
+      "text": "Dari PC1: ping 10.0.2.10. Kedua hop sudah ter-route secara statis (R1 -> 10.0.12.2, R2 -> 10.0.12.1), jadi yang kurang hanya pengalamatan host."
+    }
+  ]
+}

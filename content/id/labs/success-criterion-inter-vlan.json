@@ -1,0 +1,125 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Routing Antar-VLAN dengan Router-on-a-Stick",
+    "difficulty": 3,
+    "tags": ["vlan", "inter-vlan"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC-A", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "R1", "kind": "router", "cell": [2, 0] },
+      { "id": "SW2", "kind": "switch", "cell": [3, 0] },
+      { "id": "PC-B", "kind": "pc", "cell": [4, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "SW2", "port": "Gi0/2" }
+      },
+      {
+        "a": { "deviceId": "SW2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC-B", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC-A": ["ip address 10.0.10.10 255.255.255.0", "ip default-gateway 10.0.10.1"],
+    "PC-B": ["ip address 10.0.20.10 255.255.255.0", "ip default-gateway 10.0.20.1"],
+    "SW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/1",
+      "switchport mode access",
+      "switchport access vlan 10",
+      "exit",
+      "interface Gi0/2",
+      "switchport mode trunk",
+      "switchport trunk allowed vlan 10,20",
+      "end"
+    ],
+    "SW2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/1",
+      "switchport mode access",
+      "switchport access vlan 20",
+      "exit",
+      "interface Gi0/2",
+      "switchport mode trunk",
+      "switchport trunk allowed vlan 10,20",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "cable-and-configure",
+      "title": "Kabelkan jaringan dan konfigurasi R1",
+      "text": "Dua departemen berada di VLAN berbeda dan tak bisa saling berbicara.\nVLAN 10 (10.0.10.0/24) berada di SW1; VLAN 20 (10.0.20.0/24) berada di\nSW2. R1 akan meneruskan di antara keduanya.\n\nPertama cocokkan pengabelan dengan topologi:\n- PC-A terhubung ke port SW1 Gi0/1.\n- Port SW1 Gi0/2 terhubung ke port R1 Gi0/0.\n- Port R1 Gi0/1 terhubung ke port SW2 Gi0/2.\n- Port SW2 Gi0/1 terhubung ke PC-B.\n\nPC dan switch sudah dikonfigurasi: PC-A adalah 10.0.10.10/24 dengan\ngateway 10.0.10.1, PC-B adalah 10.0.20.10/24 dengan gateway 10.0.20.1, dan\nkedua trunk membawa VLAN 10 dan 20.\n\nSekarang konfigurasi R1 sebagai gateway kedua VLAN dengan satu subinterface\ndot1Q per VLAN:\n\nenable\nconfigure terminal\ninterface Gi0/0.10\nencapsulation dot1Q 10\nip address 10.0.10.1 255.255.255.0\nexit\ninterface Gi0/1.20\nencapsulation dot1Q 20\nip address 10.0.20.1 255.255.255.0\nend",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "interfaces[Gi0/0.10].up",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "verify-connectivity",
+      "title": "Verifikasi PC-A menjangkau PC-B",
+      "text": "Dengan kedua subinterface sudah tempatnya, R1 merutekan di antara\nVLAN. Uji jalur lengkap dari PC-A ke PC-B.\n\nDi konsol PC-A, jalankan:\n\nping 10.0.20.10\n\nPing harus berujung pada \"Success rate is 100 percent (5/5)\". Jika tidak,\nperiksa ulang dua subinterface di R1: masing-masing butuh encapsulation\ndot1Q VLAN miliknya dan alamat di subnet yang benar, dan keduanya harus up\n(show interfaces).",
+      "check": { "type": "connectivity", "from": "PC-A", "to": "PC-B" }
+    },
+    {
+      "id": "encapsulation-vlan-10",
+      "title": "Ikat Gi0/0.10 ke VLAN 10",
+      "text": "Setiap subinterface dot1Q harus diikat ke VLAN yang frame-nya\nia bawa. Di R1, subinterface Gi0/0.10 mewakili VLAN 10: dari configure\nterminal, masuk ke interface Gi0/0.10 lalu jalankan\n\nencapsulation dot1Q 10\n\nID VLAN harus cocok dengan nomor subinterface (10). Bersama\nip address 10.0.10.1 255.255.255.0, subinterface ini menjadi default\ngateway dari VLAN 10.",
+      "check": {
+        "type": "config-match",
+        "device": "R1",
+        "path": "interfaces[Gi0/0.10].encapVlan",
+        "op": "eq",
+        "value": 10
+      }
+    },
+    {
+      "id": "vlan-20-subinterface",
+      "title": "Aktifkan subinterface VLAN 20",
+      "text": "VLAN 20 butuh perlakuan yang sama di tautan R1 ke SW2. Dari configure\nterminal, masuk ke interface Gi0/1.20 lalu jalankan\n\nencapsulation dot1Q 20\nip address 10.0.20.1 255.255.255.0\n\nJaga subinterface tetap up (no shutdown jika sebelumnya dimatikan). Alamat ini\nadalah default gateway dari VLAN 20 — tanpa itu, lalu lintas PC-B tak pernah\nkeluar dari VLAN-nya.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "interfaces[Gi0/1.20].up",
+        "op": "eq",
+        "value": true
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "cable-and-configure",
+      "text": "R1 butuh tangga lengkap — enable, configure terminal — sebelum perintah interface. Subinterface dibuat dengan mengonfigurasinya: encapsulation dot1Q <vlan> mengikatnya ke VLAN miliknya, lalu ip address <ip> <mask> memberinya alamat."
+    },
+    {
+      "for": "verify-connectivity",
+      "text": "Ping dijalankan di konsol PC: ping 10.0.20.10. Rasio sukses 100 persen berarti packet melewati kedua VLAN dan kembali."
+    },
+    {
+      "for": "encapsulation-vlan-10",
+      "text": "Di mode konfigurasi interface untuk Gi0/0.10, perintah pengikatannya adalah encapsulation dot1Q 10 — ID VLAN harus sama dengan nomor subinterface."
+    },
+    {
+      "for": "vlan-20-subinterface",
+      "text": "interface Gi0/1.20, lalu encapsulation dot1Q 20 dan ip address 10.0.20.1 255.255.255.0. Subinterface yang baru dikonfigurasi up secara default."
+    }
+  ]
+}

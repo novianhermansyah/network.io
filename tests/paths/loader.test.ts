@@ -76,8 +76,13 @@ describe("content loaders", () => {
     expect(idPaths).toHaveLength(2);
     expect(idPaths.map((p) => p.title)).toEqual(["Path A (EN)", "Path B (EN)"]);
 
-    // Real module-level loader also falls back cleanly for missing `id` locale.
-    expect(loadPaths("id")).toEqual(loadPaths("en"));
+    // The real module-level loader ships EN + ID content: requesting `id`
+    // returns the translated path (not the EN twin), and every path still
+    // resolves (a per-file `id` twin exists for each `en` one shipped).
+    const realEn = loadPaths("en");
+    const realId = loadPaths("id");
+    expect(realId).toHaveLength(realEn.length);
+    expect(realId.map((p) => p.id)).toEqual(realEn.map((p) => p.id));
   });
 
   it("getPath resolves by id across locales", () => {
@@ -120,11 +125,12 @@ describe("content loaders", () => {
     const realEn = getSampleLabs("en");
     expect(realEn).toHaveLength(5);
     expect(realEn).toEqual(SAMPLE_LABS);
-    expect(getSampleLabs("id")).toEqual(realEn);
+    // Every shipped lab has an `id` twin, so `id` resolves all 5 too.
+    expect(getSampleLabs("id")).toHaveLength(5);
 
     // Historical sample order (index-based picker selection depends on it):
     // success-criterion, vlan-basics, static-routing first, then the newer
-    // labs appended alphabetically — and identical per locale.
+    // labs appended alphabetically — and identical id order per locale.
     expect(realEn.map((l) => l.meta.title)).toEqual([
       "Inter-VLAN Routing with Router-on-a-Stick",
       "VLAN Basics: PC-to-PC Connectivity",
@@ -132,8 +138,14 @@ describe("content loaders", () => {
       "Host Addressing and the Default Gateway",
       "VLAN Trunking Between Two Switches",
     ]);
-    expect(getSampleLabs("id").map((l) => l.meta.title)).toEqual(
-      realEn.map((l) => l.meta.title),
-    );
+    // Same ids in the same order per locale; only the human titles differ.
+    const realId = getSampleLabs("id");
+    expect(realId.map((l) => l.meta.title)).toEqual([
+      "Routing Antar-VLAN dengan Router-on-a-Stick",
+      "Dasar VLAN: Konektivitas Antar-PC",
+      "Rute Statis Antara Dua LAN",
+      "Pengalamatan Host dan Default Gateway",
+      "VLAN Trunking Antara Dua Switch",
+    ]);
   });
 });

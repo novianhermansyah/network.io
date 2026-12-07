@@ -1,0 +1,137 @@
+/**
+ * The Indonesian UI dictionary. Mirrors the English `en` dictionary key for
+ * key — every `TKey` has a translation so `t()` never has to fall back for
+ * chrome when the active language is `id`. Technical/machine terms (CLI
+ * command names, device kinds, the check field "Path") stay in English,
+ * matching the app's working-IT register. Values are the strings shown
+ * when the active language is `id`.
+ *
+ * Declared with `satisfies Record<string, string>` (like `en`) so it stays
+ * a plain object assignable into the `dictionaries` map; full `TKey`
+ * coverage is enforced by the content test (`id_dictionary_covers_every_TKey`).
+ */
+export const id = {
+  "nav.paths": "Jalur",
+  "nav.labs": "Lab",
+  "nav.sandbox": "Sandbox",
+  "nav.home": "Beranda Network.io",
+  "nav.main": "Navigasi utama",
+
+  "shell.comingSoon": "Segera hadir.",
+  "shell.learningPaths": "Jalur Belajar",
+  "shell.language": "Bahasa",
+  "shell.topologyCanvas": "Kanvas topologi",
+  "shell.panels": "Panel",
+  "shell.panelTabs": "Tab panel",
+  "shell.deviceInspector": "Pemeriksa perangkat",
+  "shell.cliConsole": "Konsol CLI",
+  "shell.engineLog": "Log mesin",
+  "shell.lab": "Lab",
+
+  "home.greeting": "Selamat datang kembali,",
+  "home.welcome": "Selamat datang",
+  "home.continue": "Lanjutkan belajar",
+  "home.continueCta": "Lanjutkan",
+  "home.lessonsDone": "Pelajaran selesai",
+  "home.labsPassed": "Lab lulus",
+  "home.yourPaths": "Jalur Anda",
+  "home.noPaths": "Belum ada jalur. Jalur belajar segera hadir.",
+  "home.guestNudge": "Masuk untuk mem-backup progres Anda",
+  "home.importPrompt": "Impor progres guest ke akun ini?",
+  "home.importYes": "Ya",
+  "home.importNo": "Tidak",
+
+  "auth.tagline": "Pelajari jaringan dengan cara praktis.",
+  "auth.badgeLabs": "Lab 3D",
+  "auth.badgePaths": "Jalur CCNA",
+  "auth.badgeFeedback": "Umpan balik instan",
+  "auth.signIn": "Masuk",
+  "auth.signUp": "Daftar",
+  "auth.email": "Email",
+  "auth.password": "Kata sandi",
+  "auth.google": "Masuk dengan Google",
+  "auth.forgotPassword": "Lupa kata sandi?",
+  "auth.continueAsGuest": "Lanjutkan sebagai guest",
+  "auth.noAccount": "Belum punya akun?",
+  "auth.haveAccount": "Sudah punya akun?",
+  "auth.notConfigured": "Masuk belum dikonfigurasi di sini. Lanjutkan sebagai guest untuk memakai Network.io.",
+  "auth.resetSent": "Jika alamat itu punya akun, email reset kata sandi sedang dalam perjalanan.",
+  "auth.newPassword": "Kata sandi baru",
+  "auth.newPasswordHint": "Pilih kata sandi baru untuk akun Anda.",
+  "auth.confirmPassword": "Konfirmasi kata sandi baru",
+  "auth.savePassword": "Simpan kata sandi baru",
+  "auth.passwordRequired": "Masukkan kata sandi baru.",
+  "auth.passwordMismatch": "Kata sandi tidak cocok.",
+  "auth.checkEmail": "Periksa email Anda untuk mengonfirmasi akun, lalu masuk.",
+  "auth.emailRequired": "Masukkan alamat email Anda terlebih dahulu.",
+  "auth.error": "Terjadi kesalahan. Silakan coba lagi.",
+  "auth.signOut": "Keluar",
+  "auth.userMenu": "Menu pengguna",
+
+  "panel.device": "Perangkat",
+  "panel.console": "Konsol",
+  "panel.log": "Log",
+  "panel.lab": "Lab",
+
+  "lab.run": "Jalankan",
+  "lab.author": "Buat",
+
+  "lab.sample.heading": "Muat lab contoh",
+  "lab.sample.difficulty": "Tingkat kesulitan",
+
+  "lab.run.empty": "Belum ada lab dimuat. Impor file lab JSON untuk memulai.",
+  "lab.run.passed": "Lab lulus",
+  "lab.run.markPassed": "lulus",
+  "lab.run.markNotPassed": "tidak lulus",
+  "lab.run.hintShow": "Petunjuk",
+  "lab.run.hintHide": "Sembunyikan petunjuk",
+  "lab.run.recheck": "Periksa ulang",
+  "lab.run.reset": "Reset lab",
+  "lab.run.engineLog": "Log mesin lab",
+
+  "lab.file.export": "Ekspor JSON lab",
+  "lab.file.import": "Impor JSON lab",
+  "lab.file.nothingToExport": "Tidak ada yang diekspor.",
+  "lab.file.notJson": "JSON tidak valid:",
+
+  "lab.author.title": "Judul",
+  "lab.author.description": "Deskripsi",
+  "lab.author.objectives": "Tujuan",
+  "lab.author.noObjectives": "Belum ada tujuan — tambahkan satu di bawah.",
+  "lab.author.remove": "Hapus",
+  "lab.author.newObjective": "Tujuan baru",
+  "lab.author.instructionText": "Teks instruksi",
+  "lab.author.check": "Periksa",
+  "lab.author.checkPredicate": "Cocok konfigurasi (capture atau manual)",
+  "lab.author.checkConnectivity": "Konektivitas",
+  "lab.author.path": "Path",
+  "lab.author.suggestedPaths": "Path yang disarankan",
+  "lab.author.noSuggestions": "Tidak ada saran",
+  "lab.author.op": "Operasi",
+  "lab.author.value": "Nilai (JSON atau teks)",
+  "lab.author.captureAdd": "Tangkap dari perangkat & tambahkan",
+  "lab.author.addObjective": "Tambah tujuan",
+  "lab.author.from": "Dari (id perangkat)",
+  "lab.author.to": "Ke (id perangkat)",
+  "lab.author.deviceLabel": "Perangkat:",
+  "lab.author.noDevice": "belum ada yang dipilih (klik perangkat di scene)",
+  "lab.author.exportHint":
+    "Ekspor menggunakan topologi sandbox saat ini (perangkat, penempatan, dan tautan). Petunjuk, konfigurasi awal, dan bidang lain yang diimpor (author, difficulty, tags, ...) dipertahankan saat ekspor; sunting di JSON untuk membuatnya.",
+
+  "device.none": "Tidak ada perangkat yang dipilih.",
+  "device.id": "ID",
+  "device.kind": "Jenis",
+  "device.ports": "Port",
+  "device.portsPending": "Menunggu snapshot mesin untuk port.",
+  "device.pingPlaceholder": "IP target ping (mis. 10.0.0.2)",
+  "device.ping": "Ping",
+  "device.remove": "Hapus perangkat",
+  "device.pingFailed": "Perintah gagal (lihat panel log).",
+
+  "log.empty": "Tidak ada entri log mesin.",
+  "console.selectDevice": "Pilih perangkat untuk membuka konsolnya.",
+
+  "toolbar.addPc": "Tambah PC",
+  "toolbar.addSwitch": "Tambah Switch",
+  "toolbar.addRouter": "Tambah Router",
+} satisfies Record<string, string>;
