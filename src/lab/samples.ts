@@ -1,21 +1,55 @@
 /**
- * The shipped sample labs (the starter content): the `netlab/1`
- * documents under `labs/`, each parsed through `parseLab` AT MODULE LOAD
- * so a malformed sample fails loudly at import — shipped content is
- * validated content.
- *
- * The JSON travels through the bundler (never `fs`), so this module
- * stays pure TypeScript and DOM-free like the rest of `src/lab/**`.
+ * Locale-aware sample labs. All docs flow through the single glob-fed loader
+ * below, so `SAMPLE_LABS` (the pinned `en` default for back-compat) and
+ * `getSampleLabs("en")` are the same source and can never diverge when
+ * translations land. Requested locales fall back per-file to `en`.
  */
-import staticRouting from "../../labs/static-routing.json";
-import successCriterionInterVlan from "../../labs/success-criterion-inter-vlan.json";
-import vlanBasics from "../../labs/vlan-basics.json";
 import type { LabDoc } from "./schema";
 import { parseLab } from "./schema";
 
-/** The three shipped sample labs, parsed and validated at import time. */
-export const SAMPLE_LABS: LabDoc[] = [
-  successCriterionInterVlan,
-  vlanBasics,
-  staticRouting,
-].map((json) => parseLab(json));
+export interface LabLoader {
+  getSampleLabs(lang: string): LabDoc[];
+}
+
+export function createLabLoader(rawFiles: Record<string, unknown>): LabLoader {
+  const byLang = new Map<string, Map<string, LabDoc>>();
+  const ids = new Set<string>();
+  for (const filePath of Object.keys(rawFiles).sort()) {
+    const match = /(?:^|\/)content\/([^/]+)\/labs\/([^/]+)\.json$/.exec(
+      filePath.replace(/\\/g, "/"),
+    );
+    if (!match) continue;
+    const lang = match[1];
+    const id = match[2];
+    let langMap = byLang.get(lang);
+    if (!langMap) {
+      langMap = new Map<string, LabDoc>();
+      byLang.set(lang, langMap);
+    }
+    langMap.set(id, parseLab(rawFiles[filePath]));
+    ids.add(id);
+  }
+  const ordered = Array.from(ids).sort();
+  return {
+    getSampleLabs(lang: string): LabDoc[] {
+      return ordered.flatMap((id) => {
+        const doc = byLang.get(lang)?.get(id) ?? byLang.get("en")?.get(id);
+        return doc ? [doc] : [];
+      });
+    },
+  };
+}
+
+// Unguarded `import.meta.glob` — see the rationale in `src/paths/loader.ts`.
+const shippedLabFiles = import.meta.glob<Record<string, unknown>>(
+  "../../content/*/labs/*.json",
+  { eager: true, import: "default" },
+);
+const defaultLabLoader = createLabLoader(shippedLabFiles);
+
+export function getSampleLabs(lang: string): LabDoc[] {
+  return defaultLabLoader.getSampleLabs(lang);
+}
+
+/** The shipped EN labs — the `en` view of the loader above. */
+export const SAMPLE_LABS: LabDoc[] = getSampleLabs("en");

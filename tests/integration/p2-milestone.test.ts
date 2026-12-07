@@ -14,7 +14,7 @@ import { SimHost } from "../../src/core/worker/host";
 import type { WorkerResponse } from "../../src/core/worker/protocol";
 import { LabRunner } from "../../src/lab/runner";
 import { parseLab } from "../../src/lab/schema";
-import successCriterionJson from "../../labs/success-criterion-inter-vlan.json";
+import successCriterionJson from "../../content/en/labs/success-criterion-inter-vlan.json";
 
 /** The ok variant of a response; throws with the host error otherwise. */
 function ok(res: WorkerResponse): Extract<WorkerResponse, { ok: true }> {

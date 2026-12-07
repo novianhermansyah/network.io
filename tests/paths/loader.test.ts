@@ -1,0 +1,125 @@
+/**
+ * Locale-aware content loaders: `loadPaths(lang)`, `getPath(id, lang)`,
+ * and `getSampleLabs(lang)`. Requested locales fall back per-file to `en`
+ * so a missing translation never leaves a blank path or lab.
+ */
+import { describe, expect, it } from "vitest";
+import { createLabLoader, getSampleLabs, SAMPLE_LABS } from "../../src/lab/samples";
+import { createPathLoader, getPath, loadPaths } from "../../src/paths/loader";
+
+const EN_PATH_A = {
+  schema: "netpath/1",
+  id: "path-a",
+  title: "Path A (EN)",
+  description: "English description A",
+  courses: [
+    {
+      id: "c1",
+      title: "Course 1",
+      lessons: [{ id: "l1", type: "text", title: "Lesson 1", body: "Hello" }],
+    },
+  ],
+};
+
+const ID_PATH_A = {
+  schema: "netpath/1",
+  id: "path-a",
+  title: "Path A (ID)",
+  description: "Deskripsi Indonesia A",
+  courses: [
+    {
+      id: "c1",
+      title: "Kursus 1",
+      lessons: [{ id: "l1", type: "text", title: "Pelajaran 1", body: "Halo" }],
+    },
+  ],
+};
+
+const EN_PATH_B = {
+  schema: "netpath/1",
+  id: "path-b",
+  title: "Path B (EN)",
+  description: "English description B",
+  courses: [],
+};
+
+const EN_LAB = {
+  schema: "netlab/1",
+  meta: { title: "Lab One (EN)", difficulty: 1, tags: ["basics"] },
+  topology: {
+    devices: [{ id: "PC-A", kind: "pc", cell: [0, 0] }],
+    links: [],
+  },
+  objectives: [
+    {
+      id: "o1",
+      title: "Obj 1",
+      text: "Check hostname",
+      check: { type: "state", device: "PC-A", path: "hostname", op: "exists" },
+    },
+  ],
+};
+
+const ID_LAB = {
+  ...EN_LAB,
+  meta: { title: "Lab Satu (ID)", difficulty: 1, tags: ["basics"] },
+};
+
+describe("content loaders", () => {
+  it("missing_locale_falls_back_to_english", () => {
+    const loader = createPathLoader({
+      "/content/en/paths/path-a.json": EN_PATH_A,
+      "/content/en/paths/path-b.json": EN_PATH_B,
+    });
+
+    const idPaths = loader.loadPaths("id");
+    expect(idPaths).toHaveLength(2);
+    expect(idPaths.map((p) => p.title)).toEqual(["Path A (EN)", "Path B (EN)"]);
+
+    // Real module-level loader also falls back cleanly for missing `id` locale.
+    expect(loadPaths("id")).toEqual(loadPaths("en"));
+  });
+
+  it("getPath resolves by id across locales", () => {
+    const loader = createPathLoader({
+      "/content/en/paths/path-a.json": EN_PATH_A,
+      "/content/en/paths/path-b.json": EN_PATH_B,
+      "/content/id/paths/path-a.json": ID_PATH_A,
+    });
+
+    expect(loader.getPath("path-a", "en")?.title).toBe("Path A (EN)");
+    expect(loader.getPath("path-a", "id")?.title).toBe("Path A (ID)");
+    // `path-b` has no `id` translation yet -> falls back per-file to `en`.
+    expect(loader.getPath("path-b", "id")?.title).toBe("Path B (EN)");
+    // Unknown id returns null.
+    expect(loader.getPath("missing", "en")).toBeNull();
+    expect(getPath("missing", "id")).toBeNull();
+  });
+
+  it("getSampleLabs returns parsed labs for a locale", () => {
+    const labLoader = createLabLoader({
+      "/content/en/labs/lab-one.json": EN_LAB,
+      "/content/en/labs/lab-two.json": {
+        ...EN_LAB,
+        meta: { title: "Lab Two (EN)", difficulty: 2 },
+      },
+      "/content/id/labs/lab-one.json": ID_LAB,
+    });
+
+    expect(labLoader.getSampleLabs("en").map((l) => l.meta.title)).toEqual([
+      "Lab One (EN)",
+      "Lab Two (EN)",
+    ]);
+    // Per-file fallback: lab-one translated, lab-two falls back to EN.
+    expect(labLoader.getSampleLabs("id").map((l) => l.meta.title)).toEqual([
+      "Lab Satu (ID)",
+      "Lab Two (EN)",
+    ]);
+
+    // Real shipped labs under content/en/labs/ load and validate via getSampleLabs.
+    const realEn = getSampleLabs("en");
+    expect(realEn).toHaveLength(3);
+    expect(realEn).toEqual(SAMPLE_LABS);
+    expect(getSampleLabs("id")).toEqual(realEn);
+  });
+});

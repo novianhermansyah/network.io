@@ -7,7 +7,7 @@ running simulation as the learner works. This guide is the complete
 reference for authoring lab files — whether you build them in the app's
 author view or hand-edit the JSON.
 
-Three working examples ship with the app in [`labs/`](../labs):
+Three working examples ship with the app in [`content/en/labs/`](../content/en/labs):
 `success-criterion-inter-vlan.json`, `vlan-basics.json`, and
 `static-routing.json`. When in doubt, copy one and adapt it.
 
@@ -281,5 +281,5 @@ produces the same snapshots.
    objectives and hints, and keeps every verdict live-red/green as the
    learner configures and tests.
 
-The shipped samples in [`labs/`](../labs) are the fastest way to learn
+The shipped samples in [`content/en/labs/`](../content/en/labs) are the fastest way to learn
 the format — open one side by side with this guide.

@@ -1,20 +1,23 @@
 /**
  * The sample-lab picker: a "Load sample lab" section listing the shipped
- * `SAMPLE_LABS` (title, difficulty, and tags from each doc's `meta`) in
+ * sample labs (title, difficulty, and tags from each doc's `meta`) in
  * the Lab tab's RUN view — the in-app path to the starter content.
  *
- * Selection is index-based into `SAMPLE_LABS`: `listSamples` is the pure
- * mapping (testable without the store or the DOM) and `selectSample` is
- * the click path, which hands the chosen `LabDoc` to a `loadLab`-shaped
- * callback. This layer CONSUMES the lab layer — `src/lab/**` is untouched.
+ * The list follows the ACTIVE language: `listSamples`/`selectSample` read
+ * `getSampleLabs(lang)` (per-file `en` fallback), defaulting to the live
+ * `useLang` store so plain callers and tests keep working. Selection is
+ * index-based into that localized list; `listSamples` is the pure mapping
+ * (testable without the DOM) and `selectSample` is the click path, which
+ * hands the chosen `LabDoc` to a `loadLab`-shaped callback.
  */
 import type { CSSProperties } from "react";
-import { t } from "../../i18n";
-import { SAMPLE_LABS } from "../../lab/samples";
+import { useStore } from "zustand";
+import { t, useLang } from "../../i18n";
+import { getSampleLabs } from "../../lab/samples";
 import type { LabDoc } from "../../lab/schema";
 import { defaultStore } from "../state/topologyStore";
 
-/** One selectable sample entry (index-based selection into `SAMPLE_LABS`). */
+/** One selectable sample entry (index-based selection into the locale's list). */
 export interface SampleEntry {
   index: number;
   title: string;
@@ -22,9 +25,9 @@ export interface SampleEntry {
   tags?: string[];
 }
 
-/** Map `SAMPLE_LABS` onto the picker's selectable entries. */
-export function listSamples(): SampleEntry[] {
-  return SAMPLE_LABS.map((doc, index) => ({
+/** Map the locale's sample labs onto the picker's selectable entries. */
+export function listSamples(lang: string = useLang.getState().lang): SampleEntry[] {
+  return getSampleLabs(lang).map((doc, index) => ({
     index,
     title: doc.meta.title,
     difficulty: doc.meta.difficulty,
@@ -33,8 +36,12 @@ export function listSamples(): SampleEntry[] {
 }
 
 /** Selection path for one entry: `load` (a `loadLab` seam) gets the doc. */
-export function selectSample(index: number, load: (doc: LabDoc) => void): void {
-  const doc = SAMPLE_LABS[index];
+export function selectSample(
+  index: number,
+  load: (doc: LabDoc) => void,
+  lang: string = useLang.getState().lang,
+): void {
+  const doc = getSampleLabs(lang)[index];
   if (doc !== undefined) load(doc);
 }
 
@@ -102,17 +109,19 @@ const styles: Record<string, CSSProperties> = {
  * row a button that loads that sample's doc through the store's `loadLab`.
  */
 export function LabSamplePicker() {
+  // Subscribe to the active language so the list re-renders on switch.
+  const lang = useStore(useLang, (s) => s.lang);
   const load = (doc: LabDoc) => defaultStore.getState().loadLab(doc);
   return (
     <div style={styles.section}>
       <p style={styles.heading}>{t("lab.sample.heading")}</p>
       <ul style={styles.list}>
-        {listSamples().map((entry) => (
+        {listSamples(lang).map((entry) => (
           <li key={entry.index}>
             <button
               type="button"
               style={styles.row}
-              onClick={() => selectSample(entry.index, load)}
+              onClick={() => selectSample(entry.index, load, lang)}
             >
               <span style={styles.title}>{entry.title}</span>
               {entry.difficulty !== undefined && (

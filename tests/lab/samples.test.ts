@@ -1,5 +1,5 @@
 /**
- * The shipped sample labs: the `labs/*.json` documents behind
+ * The shipped sample labs: the `content/en/labs/*.json` documents behind
  * `SAMPLE_LABS`. Each one must parse under `netlab/1` (the pinned starter
  * content) and pass its own checks under `LabRunner` once a student's
  * canonical solution is applied — the labs must not pre-pass, and the
@@ -12,9 +12,9 @@ import { LabRunner } from "../../src/lab/runner";
 import { SAMPLE_LABS } from "../../src/lab/samples";
 import type { LabDoc } from "../../src/lab/schema";
 import { parseLab } from "../../src/lab/schema";
-import staticRoutingJson from "../../labs/static-routing.json";
-import successCriterionJson from "../../labs/success-criterion-inter-vlan.json";
-import vlanBasicsJson from "../../labs/vlan-basics.json";
+import staticRoutingJson from "../../content/en/labs/static-routing.json";
+import successCriterionJson from "../../content/en/labs/success-criterion-inter-vlan.json";
+import vlanBasicsJson from "../../content/en/labs/vlan-basics.json";
 
 /** The ok variant of a response; throws with the host error otherwise. */
 function ok(res: WorkerResponse): Extract<WorkerResponse, { ok: true }> {
