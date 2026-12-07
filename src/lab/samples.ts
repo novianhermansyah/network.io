@@ -2,7 +2,9 @@
  * Locale-aware sample labs. All docs flow through the single glob-fed loader
  * below, so `SAMPLE_LABS` (the pinned `en` default for back-compat) and
  * `getSampleLabs("en")` are the same source and can never diverge when
- * translations land. Requested locales fall back per-file to `en`.
+ * translations land. Requested locales fall back per-file to `en`, and every
+ * locale shares one id order (the historical sample order), so index-based
+ * picker selection stays stable across languages.
  */
 import type { LabDoc } from "./schema";
 import { parseLab } from "./schema";
@@ -10,6 +12,19 @@ import { parseLab } from "./schema";
 export interface LabLoader {
   getSampleLabs(lang: string): LabDoc[];
 }
+
+/**
+ * The historical index order of the shipped `en` samples (the pre-locale
+ * `SAMPLE_LABS` array): success-criterion-inter-vlan, vlan-basics,
+ * static-routing. The picker selects by list index, so the shipped labs keep
+ * this legacy order (new ids append alphabetically after it) and the same id
+ * order is used for every locale — index N is the same lab in any language.
+ */
+const LEGACY_EN_ORDER = [
+  "success-criterion-inter-vlan",
+  "vlan-basics",
+  "static-routing",
+];
 
 export function createLabLoader(rawFiles: Record<string, unknown>): LabLoader {
   const byLang = new Map<string, Map<string, LabDoc>>();
@@ -29,7 +44,10 @@ export function createLabLoader(rawFiles: Record<string, unknown>): LabLoader {
     langMap.set(id, parseLab(rawFiles[filePath]));
     ids.add(id);
   }
-  const ordered = Array.from(ids).sort();
+  const rest = Array.from(ids)
+    .filter((id) => !LEGACY_EN_ORDER.includes(id))
+    .sort();
+  const ordered = [...LEGACY_EN_ORDER.filter((id) => ids.has(id)), ...rest];
   return {
     getSampleLabs(lang: string): LabDoc[] {
       return ordered.flatMap((id) => {
