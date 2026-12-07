@@ -19,10 +19,12 @@ P0 + P1 + P2 and the app shell are done. What works today:
 - **Ping** — `ping` from the PC and router CLIs, with pinned IOS-style output.
 - **Static routing** — per-interface IPv4 addressing on routers (`ip address`), connected and static routes (`ip route <prefix> <nextHop>`), and PC gateways (`ip default-gateway`).
 - **VLANs, trunks, and router-on-a-stick** — access and trunk ports with allowed-VLAN lists (`switchport mode ...`, `switchport trunk allowed vlan ...`), dot1Q subinterfaces on routers (`encapsulation dot1Q`), and VLAN-aware L2 switching (MAC learning, broadcast/unknown-unicast flooding, MAC table aging).
-- **Guided labs** — portable `netlab/1` lab files with objectives and live red/green auto-checks: author in the app or by hand-editing JSON, import/export, and pass/fail grading as the learner works. Three sample labs ship in [`content/en/labs/`](content/en/labs) (inter-VLAN routing, VLAN basics, static routing). Authoring guide: [docs/lab-authoring.md](docs/lab-authoring.md).
+- **Guided labs** — portable `netlab/1` lab files with objectives and live red/green auto-checks: author in the app or by hand-editing JSON, import/export, and pass/fail grading as the learner works. Five sample labs ship in [`content/en/labs/`](content/en/labs) (VLAN basics, VLAN trunking, host addressing, static routing, and inter-VLAN routing). Authoring guide: [docs/lab-authoring.md](docs/lab-authoring.md).
+- **Learning Paths** — the bundled `netpath/1` CCNA starter path has seven courses and ordered text/lab lessons. Browse the catalog, read lessons with a markdown-lite reader, mark text lessons complete, open lab lessons in the existing simulator, and see progress/continue targets update. Lab passes complete their referencing lesson automatically; path reset clears lesson and lab progress.
+- **English + Bahasa Indonesia content** — the path and all five labs ship in both locales. Technical terms and inline CLI code spans are locked byte-for-byte across translations, with glossary parity and denylist tests.
 - **Accounts & progress sync (optional)** — sign in with Google or email over a Supabase project of your own; forgot-password emails a link that opens a set-new-password panel in the app. Progress is local-first and backs up to the account when signed in. Without any configuration the app stays fully guest (setup in [Accounts & sync](#accounts--sync-optional) below).
 - **Dashboard home** — greeting, "lessons done / labs passed" stat cards, and — when you sign in with guest progress on the device — an explicit "Import guest progress?" prompt that never fires automatically.
-- **i18n skeleton** — every visible string resolves through `t()` against an English dictionary, with a header language switch ready for future languages (the Learning Paths project adds dictionaries against the same contract). Accessibility labels (`aria-label`) in the shell are still hardcoded English for now.
+- **i18n** — visible UI strings resolve through `t()` against English and Bahasa Indonesia dictionaries; the header language picker displays native language names.
 - **Sample-lab loader** — "Load sample lab" in the Labs view lists the shipped sample labs for one-click loading into the workspace.
 
 The simulation is deterministic: identical request sequences produce identical snapshots (virtual time only — nothing wall-clock).
@@ -59,4 +61,4 @@ Leave the two variables unset — or skip `.env.local` entirely — and none of 
 
 ## Next up
 
-**Learning Paths** — guided learning paths that plug into the progress write-API and the reserved nav/dashboard slots (the "Coming soon" placeholder). Phase P3 (OSPF, STP, DHCP) per the design doc is still ahead.
+**Phase P3** — OSPF, STP, and DHCP simulation/content per the design doc. The Learning Paths starter experience is shipped; the next expansion is deeper protocol coverage and additional community-authored paths.
