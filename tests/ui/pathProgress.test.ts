@@ -8,6 +8,8 @@ import type { ProgressMap } from "../../src/services/progressTypes";
 import type { PathDoc } from "../../src/paths/schema";
 import {
   continueTarget,
+  pathBadgeCounts,
+  pathLabIds,
   pathStats,
   selectLessonDone,
 } from "../../src/ui/pathProgress";
@@ -104,6 +106,36 @@ describe("continueTarget", () => {
       courseId: "course-a",
       lessonId: "l1",
     });
+  });
+});
+
+describe("pathBadgeCounts", () => {
+  it("derives lesson, course, and hands-on lab counts", () => {
+    const p = tinyPath();
+    p.courses[0].lessons[1] = {
+      id: "lab-lesson",
+      type: "lab",
+      title: "Lab",
+      lab: "vlan-basics",
+    };
+    expect(pathBadgeCounts(p)).toEqual({ lessons: 3, courses: 2, labs: 1 });
+  });
+});
+
+describe("pathLabIds", () => {
+  it("returns lab references in course order", () => {
+    const p = tinyPath();
+    p.courses[0].lessons[1] = {
+      id: "lab-lesson",
+      type: "lab",
+      title: "Lab",
+      lab: "vlan-basics",
+    };
+    expect(pathLabIds(p)).toEqual(["vlan-basics"]);
+  });
+
+  it("returns an empty list for a text-only path", () => {
+    expect(pathLabIds(tinyPath())).toEqual([]);
   });
 });
 

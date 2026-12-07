@@ -52,6 +52,34 @@ export function continueTarget(
   return null;
 }
 
+/**
+ * The ids of the labs this path's lab-lessons reference, in course order.
+ * Feeds the "K hands-on labs" badge and `resetPath`'s lab clearing — the
+ * path's lab lessons are the only rows a reset should clear.
+ */
+export function pathLabIds(path: PathDoc): string[] {
+  const ids: string[] = [];
+  for (const course of path.courses) {
+    for (const lesson of course.lessons) {
+      if (lesson.type === "lab") ids.push(lesson.lab);
+    }
+  }
+  return ids;
+}
+
+/** Counts shown in the path hero badges. */
+export function pathBadgeCounts(path: PathDoc): {
+  lessons: number;
+  courses: number;
+  labs: number;
+} {
+  return {
+    lessons: path.courses.reduce((sum, course) => sum + course.lessons.length, 0),
+    courses: path.courses.length,
+    labs: pathLabIds(path).length,
+  };
+}
+
 /** The path's headline stats: done/total lesson counts + an integer percent. */
 export function pathStats(
   path: PathDoc,

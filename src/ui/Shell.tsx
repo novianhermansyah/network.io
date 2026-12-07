@@ -24,6 +24,7 @@ import { CliConsole } from "./panels/CliConsole";
 import { DevicePanel } from "./panels/DevicePanel";
 import { LabAuthorPanel } from "./panels/LabAuthorPanel";
 import { LabPanel } from "./panels/LabPanel";
+import { PathsView } from "./PathsView";
 import { LogPanel } from "./panels/LogPanel";
 
 const NAV_ITEMS = [
@@ -519,9 +520,7 @@ export function Shell() {
         {recoveryMode && <PasswordRecovery />}
         {!recoveryMode && view === "welcome" && <LoginScreen />}
         {!recoveryMode && view === "home" && <Dashboard />}
-        {!recoveryMode && view === "paths" && (
-          <Placeholder title={t("shell.learningPaths")} note={t("shell.comingSoon")} />
-        )}
+        {!recoveryMode && view === "paths" && <PathsView />}
         {/* The workspace stays mounted once the user reaches it, so the
             xterm session and the author's draft survive navigation. */}
         <div
