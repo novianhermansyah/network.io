@@ -22,7 +22,8 @@ export type DeviceKind =
   | "firewall"
   | "ap"
   | "server"
-  | "cloud";
+  | "cloud"
+  | "laptop";
 
 /** One specific port on one specific device. */
 export interface EndpointRef {

@@ -269,11 +269,9 @@ describe("firewall ACLs", () => {
 
     expect(cli(host, "PC1", "ping 10.0.1.10")).toContain("0 percent");
 
-    const counters = state<FirewallState>(host, "FW1").aclVerdicts.find(
-      (v) => v.acl === "BLOCK",
-    );
+    const counters = state<FirewallState>(host, "FW1").acls.BLOCK;
     expect(counters).toBeDefined();
-    expect(counters!.deny).toBeGreaterThan(0);
+    expect(counters.deny).toBeGreaterThan(0);
   });
 
   it("permits matched traffic and records the flow", () => {
@@ -286,7 +284,7 @@ describe("firewall ACLs", () => {
     expect(cli(host, "PC1", "ping 10.0.1.10")).toContain("100 percent");
     const st = state<FirewallState>(host, "FW1");
     expect(st.flows.length).toBeGreaterThan(0);
-    expect(st.aclVerdicts.find((v) => v.acl === "ALLOW")!.permit).toBeGreaterThan(0);
+    expect(st.acls.ALLOW.permit).toBeGreaterThan(0);
   });
 
   it("exposes ACLs and bindings in state for lab checks", () => {
@@ -297,9 +295,8 @@ describe("firewall ACLs", () => {
     cli(host, "FW1", "ip access-group GUARD out");
 
     const st = state<FirewallState>(host, "FW1");
-    expect(st.acls).toHaveLength(1);
-    expect(st.acls[0].name).toBe("GUARD");
-    expect(st.acls[0].rules[0]).toEqual({
+    expect(Object.keys(st.acls)).toEqual(["GUARD"]);
+    expect(st.acls.GUARD.rules[0]).toEqual({
       action: "permit",
       protocol: "icmp",
       source: "10.0.0.0/24",
@@ -336,11 +333,7 @@ describe("firewall ACLs", () => {
     cli(host, "FW1", "ip access-list extended A");
     cli(host, "FW1", "permit ip any any");
 
-    expect(
-      state<FirewallState>(host, "FW1").acls.find((a) => a.name === "A")!.rules,
-    ).toHaveLength(1);
-    expect(
-      state<FirewallState>(host, "FW2").acls.find((a) => a.name === "A"),
-    ).toBeUndefined();
+    expect(state<FirewallState>(host, "FW1").acls.A.rules).toHaveLength(1);
+    expect(state<FirewallState>(host, "FW2").acls.A).toBeUndefined();
   });
 });

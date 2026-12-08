@@ -114,6 +114,7 @@ const PREFIX: Record<DeviceKind, string> = {
   ap: "AP",
   server: "S",
   cloud: "WAN",
+  laptop: "LT",
 };
 
 /**
@@ -141,6 +142,7 @@ export function createTopologyStore(client: SimClient): TopologyStore {
   ap: 0,
   server: 0,
   cloud: 0,
+  laptop: 0,
 };
   /**
    * Cables known to the store: each cabled endpoint key maps to its peer.

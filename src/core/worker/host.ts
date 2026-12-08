@@ -1,6 +1,7 @@
 import { makeApCli } from "../cli/apCommands";
 import { makeCloudCli } from "../cli/cloudCommands";
 import { makeFirewallCli } from "../cli/firewallCommands";
+import { makeLaptopCli } from "../cli/laptopCommands";
 import { makePcCli } from "../cli/pcCommands";
 import { makeRouterCli } from "../cli/routerCommands";
 import { makeServerCli } from "../cli/serverCommands";
@@ -158,6 +159,8 @@ export class SimHost {
         return makeServerCli(dev);
       case "cloud":
         return makeCloudCli(dev);
+      case "laptop":
+        return makeLaptopCli(dev);
     }
   }
 

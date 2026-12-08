@@ -53,10 +53,17 @@ export interface FirewallState {
     /** ACL name bound outbound, or null. */
     outAcl: string | null;
   }[];
-  /** Every configured ACL, rules in evaluation order. */
-  acls: { name: string; rules: FirewallRule[] }[];
-  /** Counters per ACL name and verdict — visible evidence for labs. */
-  aclVerdicts: { acl: string; permit: number; deny: number }[];
+  /**
+   * Configured ACLs keyed by name, rules in evaluation order. Keyed (not
+   * an array) so lab checks can address one directly:
+   * `acls[GUARD].rules[0]`, `acls[GUARD].permit` — the lab path grammar
+   * only indexes arrays by a `port` field, so a name-keyed map is the
+   * checkable shape.
+   */
+  acls: Record<
+    string,
+    { rules: FirewallRule[]; permit: number; deny: number }
+  >;
   /** Active stateful flow tuples `src>dst/proto`. */
   flows: string[];
 }
@@ -243,19 +250,20 @@ export class Firewall implements DeviceModel {
         outAcl: cfg.outAcl,
       };
     });
+    const acls: FirewallState["acls"] = {};
+    for (const [name, rules] of this.acls) {
+      const v = this.verdicts.get(name) ?? { permit: 0, deny: 0 };
+      acls[name] = {
+        rules: rules.map((r) => ({ ...r })),
+        permit: v.permit,
+        deny: v.deny,
+      };
+    }
     return {
       kind: "firewall",
       hostname: this.hostname,
       interfaces,
-      acls: [...this.acls.entries()].map(([name, rules]) => ({
-        name,
-        rules: rules.map((r) => ({ ...r })),
-      })),
-      aclVerdicts: [...this.verdicts.entries()].map(([acl, v]) => ({
-        acl,
-        permit: v.permit,
-        deny: v.deny,
-      })),
+      acls,
       flows: [...this.flows],
     };
   }

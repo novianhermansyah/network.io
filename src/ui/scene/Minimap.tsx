@@ -33,6 +33,8 @@ function nodeColor(kind: DeviceKind): string {
       return "#a78bfa"; // violet
     case "cloud":
       return "#94a3b8"; // slate
+    case "laptop":
+      return "#38bdf8"; // sky
   }
 }
 

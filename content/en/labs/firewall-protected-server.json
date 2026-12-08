@@ -1,0 +1,136 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Protect a Server with a Firewall",
+    "description": "A branch server sits behind a firewall. Permit only ICMP from the LAN, then prove the filter works: the server stays reachable and the firewall's counters move.",
+    "difficulty": 4,
+    "tags": ["firewall", "acl", "security"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "FW1", "kind": "firewall", "cell": [1, 0] },
+      { "id": "SRV1", "kind": "server", "cell": [2, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "FW1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "FW1", "port": "Gi0/1" },
+        "b": { "deviceId": "SRV1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": [
+      "ip address 10.0.0.10 255.255.255.0",
+      "ip default-gateway 10.0.0.1"
+    ],
+    "FW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.0.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "server-ip",
+      "title": "Give the server its address",
+      "text": "SRV1 lives on the 10.0.1.0/24 server subnet. Give it the address\n10.0.1.10 with mask 255.255.255.0, and point its default gateway at\nthe firewall's inside interface (10.0.1.1).\n\nOn SRV1:\n\nip address 10.0.1.10 255.255.255.0\nip default-gateway 10.0.1.1",
+      "check": {
+        "type": "state",
+        "device": "SRV1",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.1.10"
+      }
+    },
+    {
+      "id": "acl-exists",
+      "title": "Create an extended ACL",
+      "text": "The firewall filters traffic with named, ordered access lists.\nCreate one called GUARD. On FW1 (enable first, then configure\nterminal):\n\nip access-list extended GUARD\n\nAn ACL starts empty; the next objective fills it.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.GUARD",
+        "op": "exists"
+      }
+    },
+    {
+      "id": "acl-permit-rule",
+      "title": "Permit ICMP from the LAN",
+      "text": "Still inside the GUARD ACL, allow ICMP from the LAN subnet to\nanywhere. First match wins, and everything matching no rule is\ndenied implicitly.\n\npermit icmp 10.0.0.0/24 any",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.GUARD.rules",
+        "op": "contains",
+        "value": {
+          "action": "permit",
+          "protocol": "icmp",
+          "source": "10.0.0.0/24",
+          "destination": "any"
+        }
+      }
+    },
+    {
+      "id": "acl-bound",
+      "title": "Bind the ACL inbound on the LAN interface",
+      "text": "An ACL does nothing until it is bound to an interface direction.\nEnter Gi0/0 (the LAN side) and bind GUARD inbound:\n\ninterface Gi0/0\nip access-group GUARD in\nend",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/0].inAcl",
+        "op": "eq",
+        "value": "GUARD"
+      }
+    },
+    {
+      "id": "server-reachable",
+      "title": "Prove the server is reachable",
+      "text": "With GUARD permitting ICMP, PC1 must reach the server through the\nfirewall. From PC1:\n\nping 10.0.1.10\n\nEvery echo and reply crosses the firewall.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1"
+      }
+    },
+    {
+      "id": "counters-moved",
+      "title": "Confirm the firewall saw the traffic",
+      "text": "Filtering you cannot observe is guessing. GUARD's counters must\nshow at least one permit now that traffic crossed it:\n\nshow access-lists counters",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.GUARD.permit",
+        "op": "gte",
+        "value": 1
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "server-ip",
+      "text": "The server's CLI is single user mode like a PC: type the two lines directly."
+    },
+    {
+      "for": "acl-exists",
+      "text": "You must be in configuration mode: enable, then configure terminal."
+    },
+    {
+      "for": "acl-bound",
+      "text": "in filters traffic ARRIVING on Gi0/0 - the direction LAN-originated pings enter the firewall."
+    },
+    {
+      "for": "counters-moved",
+      "text": "The counter appears only after GUARD has judged at least one packet. Re-run the ping if it is still empty."
+    }
+  ]
+}

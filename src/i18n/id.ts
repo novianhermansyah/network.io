@@ -163,4 +163,5 @@ export const id = {
   "toolbar.addAp": "Tambah AP",
   "toolbar.addServer": "Tambah Server",
   "toolbar.addCloud": "Tambah Cloud",
+  "toolbar.addLaptop": "Tambah Laptop",
 } satisfies Record<string, string>;

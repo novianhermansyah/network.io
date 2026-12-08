@@ -1,0 +1,136 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Lindungi Server dengan Firewall",
+    "description": "Sebuah server cabang berada di belakang firewall. Izinkan hanya ICMP dari LAN, lalu buktikan filternya bekerja: server tetap terjangkau dan counter firewall bergerak.",
+    "difficulty": 4,
+    "tags": ["firewall", "acl", "security"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "FW1", "kind": "firewall", "cell": [1, 0] },
+      { "id": "SRV1", "kind": "server", "cell": [2, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "FW1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "FW1", "port": "Gi0/1" },
+        "b": { "deviceId": "SRV1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": [
+      "ip address 10.0.0.10 255.255.255.0",
+      "ip default-gateway 10.0.0.1"
+    ],
+    "FW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.0.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "server-ip",
+      "title": "Berikan alamat ke server",
+      "text": "SRV1 berada di subnet server 10.0.1.0/24. Berikan alamat\n10.0.1.10 dengan mask 255.255.255.0, dan arahkan default gateway ke\ninterface sisi dalam firewall (10.0.1.1).\n\nDi SRV1:\n\nip address 10.0.1.10 255.255.255.0\nip default-gateway 10.0.1.1",
+      "check": {
+        "type": "state",
+        "device": "SRV1",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.1.10"
+      }
+    },
+    {
+      "id": "acl-exists",
+      "title": "Buat extended ACL",
+      "text": "Firewall menyaring trafik dengan access list bernama yang terurut.\nBuat satu bernama GUARD. Di FW1 (enable dulu, lalu configure\nterminal):\n\nip access-list extended GUARD\n\nACL baru masih kosong; objective berikutnya mengisinya.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.GUARD",
+        "op": "exists"
+      }
+    },
+    {
+      "id": "acl-permit-rule",
+      "title": "Izinkan ICMP dari LAN",
+      "text": "Masih di dalam ACL GUARD, izinkan ICMP dari subnet LAN ke\nmana saja. Aturan pertama yang cocok menang, dan trafik yang tidak\ncocok dengan aturan apa pun ditolak secara implisit.\n\npermit icmp 10.0.0.0/24 any",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.GUARD.rules",
+        "op": "contains",
+        "value": {
+          "action": "permit",
+          "protocol": "icmp",
+          "source": "10.0.0.0/24",
+          "destination": "any"
+        }
+      }
+    },
+    {
+      "id": "acl-bound",
+      "title": "Bind ACL inbound ke interface LAN",
+      "text": "ACL tidak berbuat apa-apa sampai dibind ke arah interface.\nMasuk ke Gi0/0 (sisi LAN) dan bind GUARD secara inbound:\n\ninterface Gi0/0\nip access-group GUARD in\nend",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/0].inAcl",
+        "op": "eq",
+        "value": "GUARD"
+      }
+    },
+    {
+      "id": "server-reachable",
+      "title": "Buktikan server terjangkau",
+      "text": "Dengan GUARD mengizinkan ICMP, PC1 harus bisa menjangkau server\nmelewati firewall. Dari PC1:\n\nping 10.0.1.10\n\nSetiap echo dan reply melewati firewall.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1"
+      }
+    },
+    {
+      "id": "counters-moved",
+      "title": "Pastikan firewall benar-benar melihat trafik",
+      "text": "Filtering tanpa bukti cuma tebakan. Counter GUARD harus\nmenunjukkan minimal satu permit sekarang trafik sudah melewatinya:\n\nshow access-lists counters",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.GUARD.permit",
+        "op": "gte",
+        "value": 1
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "server-ip",
+      "text": "CLI server itu single user mode seperti PC: ketik dua baris itu langsung."
+    },
+    {
+      "for": "acl-exists",
+      "text": "Kamu harus berada di configuration mode: enable, lalu configure terminal."
+    },
+    {
+      "for": "acl-bound",
+      "text": "in menyaring trafik yang DATANG di Gi0/0 - arah masuk ping dari LAN ke firewall."
+    },
+    {
+      "for": "counters-moved",
+      "text": "Counter baru muncul setelah GUARD menilai minimal satu paket. Jalankan ulang ping kalau masih kosong."
+    }
+  ]
+}

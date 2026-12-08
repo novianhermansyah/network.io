@@ -45,6 +45,7 @@ const DEFAULT_PORTS: Record<DeviceKind, string[]> = {
   server: ["Eth0"],
   cloud: ["Wan0", "Wan1"],
   ap: ["Eth0", "Radio0"],
+  laptop: ["Radio0"],
 };
 
 /**

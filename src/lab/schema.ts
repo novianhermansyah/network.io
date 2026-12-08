@@ -69,6 +69,7 @@ const DEVICE_KINDS = [
   "ap",
   "server",
   "cloud",
+  "laptop",
 ] as const;
 const ROTATIONS = [0, 90, 180, 270] as const;
 

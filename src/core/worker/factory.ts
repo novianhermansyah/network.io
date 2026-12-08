@@ -1,6 +1,7 @@
 import { Ap } from "../devices/ap";
 import { Cloud } from "../devices/cloud";
 import { Firewall } from "../devices/firewall";
+import { Laptop } from "../devices/laptop";
 import { Pc } from "../devices/pc";
 import { Router } from "../devices/router";
 import { Server } from "../devices/server";
@@ -15,7 +16,8 @@ export type SimDevice =
   | Firewall
   | Ap
   | Server
-  | Cloud;
+  | Cloud
+  | Laptop;
 
 /**
  * Build a fresh device from a spec. The returned device is a `DeviceModel`
@@ -37,6 +39,8 @@ export function createDevice(spec: DeviceSpec): SimDevice {
       return new Server(spec.id);
     case "cloud":
       return new Cloud(spec.id);
+    case "laptop":
+      return new Laptop(spec.id);
     default: {
       const unhandled: never = spec.kind;
       throw new Error(`unknown device kind: ${String(unhandled)}`);

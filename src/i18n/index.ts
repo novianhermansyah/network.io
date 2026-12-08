@@ -169,6 +169,7 @@ export const en = {
   "toolbar.addAp": "Add AP",
   "toolbar.addServer": "Add Server",
   "toolbar.addCloud": "Add Cloud",
+  "toolbar.addLaptop": "Add Laptop",
 } satisfies Record<string, string>;
 
 /** The key contract every translation dictionary must satisfy. */

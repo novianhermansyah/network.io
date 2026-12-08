@@ -4,6 +4,7 @@
     "vlan-basics": { "topic": "VLAN Basics", "description": "Connect PC-A to SW1 and PC-B through SW1's access ports in VLAN 10." },
     "static-routing": { "topic": "Static Routing", "description": "Configure static routes on R1 (192.168.1.0/24 → 192.168.2.0/24) and test ping." },
     "host-addressing": { "topic": "Host Addressing", "description": "Assign static IP, subnet mask, gateway to PC-A for LAN access." },
-    "vlan-trunking": { "topic": "VLAN Trunking", "description": "Trunk SW1 towards R1 with dot1Q, let SW1 route between VLANs." }
+    "vlan-trunking": { "topic": "VLAN Trunking", "description": "Trunk SW1 towards R1 with dot1Q, let SW1 route between VLANs." },
+    "firewall-protected-server": { "topic": "Firewall & Security", "description": "Put a server behind a stateful firewall with an extended ACL, then prove the filter works." }
   }
 }

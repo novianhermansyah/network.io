@@ -104,13 +104,14 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
       help: "Show configured ACLs",
       run: () => {
         const st = fw.getState();
-        if (st.acls.length === 0) return "No access lists configured.";
-        return st.acls
-          .map((acl) => {
-            const rules = acl.rules.map(
+        const names = Object.keys(st.acls);
+        if (names.length === 0) return "No access lists configured.";
+        return names
+          .map((name) => {
+            const rules = st.acls[name].rules.map(
               (r) => `${r.action} ${r.protocol} ${r.source} ${r.destination}`,
             );
-            return `${acl.name}:\n${rules.join("\n")}`;
+            return `${name}:\n${rules.join("\n")}`;
           })
           .join("\n");
       },
@@ -121,9 +122,10 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
       help: "Show per-ACL permit/deny counters",
       run: () => {
         const st = fw.getState();
-        if (st.aclVerdicts.length === 0) return "No ACL counters.";
-        return st.aclVerdicts
-          .map((v) => `${v.acl}: permit ${v.permit}, deny ${v.deny}`)
+        const names = Object.keys(st.acls);
+        if (names.length === 0) return "No ACL counters.";
+        return names
+          .map((n) => `${n}: permit ${st.acls[n].permit}, deny ${st.acls[n].deny}`)
           .join("\n");
       },
     },

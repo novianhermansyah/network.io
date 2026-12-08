@@ -190,8 +190,9 @@ function evaluateConnectivity(
   if (!to) {
     return { pass: false, detail: `unknown device '${check.to}'` };
   }
-  // v1 pin: connectivity targets are PCs only (routers-as-targets later).
-  if (to.kind !== "pc") {
+  // Connectivity targets are end hosts: PC, laptop, and server (P4 added
+  // the latter two). Infrastructure devices are not ping targets in labs.
+  if (to.kind !== "pc" && to.kind !== "laptop" && to.kind !== "server") {
     return { pass: false, detail: "connectivity target must be a PC in v1" };
   }
   const toIp = (to.state as PcState).ip;
@@ -201,8 +202,13 @@ function evaluateConnectivity(
       detail: `connectivity target '${check.to}' has no ip configured`,
     };
   }
-  // `from` pings through its own CLI (pc and router both have `ping`).
-  if (from.kind !== "pc" && from.kind !== "router") {
+  // `from` pings through its own CLI (these kinds all have a `ping` command).
+  if (
+    from.kind !== "pc" &&
+    from.kind !== "router" &&
+    from.kind !== "laptop" &&
+    from.kind !== "server"
+  ) {
     return {
       pass: false,
       detail: `connectivity source '${check.from}' must be a pc or router`,

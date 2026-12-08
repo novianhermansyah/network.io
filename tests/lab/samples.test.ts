@@ -17,6 +17,7 @@ import successCriterionJson from "../../content/en/labs/success-criterion-inter-
 import vlanBasicsJson from "../../content/en/labs/vlan-basics.json";
 import vlanTrunkingJson from "../../content/en/labs/vlan-trunking.json";
 import hostAddressingJson from "../../content/en/labs/host-addressing.json";
+import firewallJson from "../../content/en/labs/firewall-protected-server.json";
 
 /** The ok variant of a response; throws with the host error otherwise. */
 function ok(res: WorkerResponse): Extract<WorkerResponse, { ok: true }> {
@@ -66,9 +67,10 @@ describe("sample labs", () => {
       staticRoutingJson,
       vlanTrunkingJson,
       hostAddressingJson,
+      firewallJson,
     ].map((json) => parseLab(json));
-    // SAMPLE_LABS parses each at module load and holds exactly these five.
-    expect(SAMPLE_LABS).toHaveLength(5);
+    // SAMPLE_LABS parses each at module load and holds exactly these six.
+    expect(SAMPLE_LABS).toHaveLength(6);
     for (const doc of docs) expect(SAMPLE_LABS).toContainEqual(doc);
 
     // Pinned starter content: the success-criterion lab (Task 7's topology).
@@ -260,6 +262,33 @@ describe("sample labs", () => {
     ).toEqual([
       ["r1-static-route", true],
       ["r2-static-route", true],
+    ]);
+  });
+
+  it("firewall lab boots red and solves under its reference script", () => {
+    const { host, runner } = bootAllRed(byTitle("Protect a Server with a Firewall"));
+    const results = solve(
+      host,
+      runner,
+      [
+        ["SRV1", "ip address 10.0.1.10 255.255.255.0"],
+        ["SRV1", "ip default-gateway 10.0.1.1"],
+        ["FW1", "enable"],
+        ["FW1", "configure terminal"],
+        ["FW1", "ip access-list extended GUARD"],
+        ["FW1", "permit icmp 10.0.0.0/24 any"],
+        ["FW1", "interface Gi0/0"],
+        ["FW1", "ip access-group GUARD in"],
+        ["FW1", "end"],
+      ],
+    );
+    expect(results.map((r) => [r.id, r.result.pass])).toEqual([
+      ["server-ip", true],
+      ["acl-exists", true],
+      ["acl-permit-rule", true],
+      ["acl-bound", true],
+      ["server-reachable", true],
+      ["counters-moved", true],
     ]);
   });
 });

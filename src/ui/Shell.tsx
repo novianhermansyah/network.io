@@ -382,6 +382,9 @@ function Workspace() {
         <button type="button" style={styles.button} onClick={() => addDevice("cloud")}>
           {t("toolbar.addCloud")}
         </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("laptop")}>
+          {t("toolbar.addLaptop")}
+        </button>
       </div>
 
       <div style={styles.body}>

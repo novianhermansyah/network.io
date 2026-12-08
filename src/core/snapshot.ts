@@ -1,6 +1,7 @@
 import type { ApState } from "./devices/ap";
 import type { CloudState } from "./devices/cloud";
 import type { FirewallState } from "./devices/firewall";
+import type { LaptopState } from "./devices/laptop";
 import type { PcState } from "./devices/pc";
 import type { RouterState } from "./devices/router";
 import type { ServerState } from "./devices/server";
@@ -16,7 +17,8 @@ export type DeviceState =
   | FirewallState
   | ApState
   | ServerState
-  | CloudState;
+  | CloudState
+  | LaptopState;
 
 /** A device's ports and their link attachment at snapshot time. */
 export interface PortSnapshot {
