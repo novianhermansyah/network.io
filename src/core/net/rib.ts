@@ -84,23 +84,33 @@ function parsePrefix(prefix: Ipv4Prefix): ParsedPrefix {
   };
 }
 
+/**
+ * Route source precedence on an equal prefix (higher wins): static beats
+ * connected (the pinned pre-P3 rule), and OSPF-learned routes lose to both
+ * (the longest administrative distance of the three).
+ */
+const SOURCE_RANK = { ospf: 1, connected: 2, static: 3 } as const;
+export type RouteSource = keyof typeof SOURCE_RANK;
+
 interface RibEntry {
   prefix: Ipv4Prefix;
   via: RouteVia;
   network: number;
   bits: number;
-  isStatic: boolean;
+  source: RouteSource;
 }
 
 /**
- * A routing information base: longest-prefix match over connected and
- * static routes. A plain data structure with no engine dependency.
+ * A routing information base: longest-prefix match over connected, static,
+ * and OSPF-learned routes. A plain data structure with no engine dependency.
  *
- * On equal prefixes a static route beats a connected one.
+ * On equal prefixes the more specific source wins: connected > static >
+ * OSPF (the usual admin-distance ordering, compressed to these three).
  */
 export class Rib {
   private readonly connected = new Map<string, RibEntry>();
   private readonly statics = new Map<string, RibEntry>();
+  private readonly ospf = new Map<string, RibEntry>();
 
   /** Add (or replace) the connected route for `prefix` out of `outPort`. */
   addConnected(prefix: Ipv4Prefix, outPort: PortId): void {
@@ -108,7 +118,7 @@ export class Rib {
       prefix,
       via: { outPort },
       ...parsePrefix(prefix),
-      isStatic: false,
+      source: "connected",
     });
   }
 
@@ -118,18 +128,35 @@ export class Rib {
       prefix,
       via,
       ...parsePrefix(prefix),
-      isStatic: true,
+      source: "static",
     });
   }
 
+  /** Add (or replace) an OSPF-learned route for `prefix`. */
+  addOspf(prefix: Ipv4Prefix, via: RouteVia): void {
+    this.put(this.ospf, {
+      prefix,
+      via,
+      ...parsePrefix(prefix),
+      source: "ospf",
+    });
+  }
+
+  /** Remove every OSPF-learned route (called before a recompute). */
+  clearOspf(): void {
+    this.ospf.clear();
+  }
+
   /**
-   * The route `dst` matches, longest prefix first; on equal prefixes a
-   * static route beats a connected one. Null when nothing matches.
+   * The route `dst` matches, longest prefix first; on equal prefixes the
+   * stronger source wins (static > connected > OSPF). Null when nothing
+   * matches.
    */
   lookup(dst: Ipv4): RouteMatch | null {
     const target = ipv4ToInt(dst);
     let best: RibEntry | null = null;
     for (const entry of [
+      ...this.ospf.values(),
       ...this.statics.values(),
       ...this.connected.values(),
     ]) {
@@ -139,7 +166,8 @@ export class Rib {
       if (
         best === null ||
         entry.bits > best.bits ||
-        (entry.bits === best.bits && entry.isStatic)
+        (entry.bits === best.bits &&
+          SOURCE_RANK[entry.source] > SOURCE_RANK[best.source])
       ) {
         best = entry;
       }

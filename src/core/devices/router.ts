@@ -23,6 +23,16 @@ import {
 /** Default number of router ports. */
 export const ROUTER_PORT_COUNT = 4;
 
+/** OSPF hello interval (virtual ms), pinned for determinism. */
+export const OSPF_HELLO_MS = 500;
+
+/** The subnet mask of `prefix` as a dotted quad (length-preserving). */
+function maskOfPrefix(prefix: Ipv4Prefix): Ipv4 {
+  const bits = Number(prefix.split("/")[1] ?? 0);
+  const n = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  return `${(n >>> 24) & 0xff}.${(n >>> 16) & 0xff}.${(n >>> 8) & 0xff}.${n & 0xff}`;
+}
+
 const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
 
 /**
@@ -70,6 +80,17 @@ export interface RouterState {
   dhcp: {
     pools: { name: string; network: string; mask: Ipv4; router: Ipv4 | null }[];
     leases: { mac: string; ip: Ipv4; expiresAt: number }[];
+  };
+  /** OSPF process + neighbors (P3, single area). */
+  ospf: {
+    enabled: boolean;
+    routerId: Ipv4;
+    networks: { prefix: Ipv4Prefix; area: number }[];
+    neighbors: { address: Ipv4; state: "full" | "down" }[];
+    /** Every network we advertise (our `network` statements' prefixes). */
+    advertised: Ipv4Prefix[];
+    /** Prefixes learned via OSPF (drawn as O routes). */
+    learnedPrefixes: Ipv4Prefix[];
   };
 }
 
@@ -138,6 +159,17 @@ export class Router implements DeviceModel {
   /** DHCP server pools and their active leases (P3). */
   private readonly pools = new Map<string, Pool>();
   private leases: Lease[] = [];
+  /** OSPF: enabled once `router ospf <pid>` runs; networks per area. */
+  private ospfEnabled = false;
+  private ospfNetworks: { prefix: Ipv4Prefix; area: number }[] = [];
+  /** Neighbors by source IP, with their advertised networks (learned). */
+  private readonly ospfNeighbors = new Map<
+    Ipv4,
+    { address: Ipv4; networks: Ipv4Prefix[] }
+  >();
+  /** Learned O routes keyed by prefix (rebuilt on every recompute). */
+  private ospfRoutes = new Map<Ipv4Prefix, RouteVia>();
+  private ospfTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(id: string, portCount: number = ROUTER_PORT_COUNT) {
     this.id = id;
@@ -224,6 +256,104 @@ export class Router implements DeviceModel {
     const rib = this.buildRib(this.ifaces, next);
     this.statics = next;
     this.rib = rib;
+  }
+
+  /** Enable OSPF (run once per `router ospf <pid>` line). */
+  enableOspf(): void {
+    if (this.ospfEnabled) return;
+    this.ospfEnabled = true;
+    this.ctx?.schedule(OSPF_HELLO_MS, () => this.sendOspfHellos());
+  }
+
+  /** Add (or replace) an OSPF `network` statement. */
+  addOspfNetwork(prefix: Ipv4Prefix, area: number): void {
+    const i = this.ospfNetworks.findIndex((n) => n.prefix === prefix);
+    if (i >= 0) this.ospfNetworks[i] = { prefix, area };
+    else this.ospfNetworks.push({ prefix, area });
+    this.recomputeOspf();
+  }
+
+  /** Broadcast a hello on every interface inside an OSPF-enabled network. */
+  private sendOspfHellos(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.ospfEnabled) return;
+    const advertised = this.ospfNetworks.map((n) => n.prefix);
+    for (const [port, cfg] of this.ifaces) {
+      if (cfg.ip === null || cfg.mask === null) continue;
+      const inArea = this.ospfNetworks.some((n) =>
+        inSubnet(cfg.ip as Ipv4, n.prefix.split("/")[0], maskOfPrefix(n.prefix)),
+      );
+      if (!inArea) continue;
+      const { port: physPort, vlan } = egressInfo(port);
+      const frame: EthernetFrame = {
+        kind: "ethernet",
+        srcMac: this.macOf(port),
+        dstMac: "01:00:5e:00:00:05",
+        vlan,
+        forwardCount: 0,
+        payload: {
+          kind: "ospf-hello",
+          routerId: this.ospfRouterId(),
+          senderIp: cfg.ip,
+          networks: advertised,
+        },
+      };
+      // Hellos must traverse switches as broadcasts; use the broadcast
+      // destination so the switch floods them.
+      ctx.send(physPort, { ...frame, dstMac: "ff:ff:ff:ff:ff:ff" });
+    }
+    ctx.schedule(OSPF_HELLO_MS, () => this.sendOspfHellos());
+  }
+
+  /** A stable router id: the lowest interface IP, else the device id hash. */
+  private ospfRouterId(): Ipv4 {
+    const ips = this.interfaceList()
+      .map((i) => i.ip)
+      .filter((ip): ip is Ipv4 => ip !== null)
+      .sort();
+    return ips[0] ?? "0.0.0.0";
+  }
+
+  /** Handle an incoming OSPF hello: learn the neighbor and its networks. */
+  private onOspfHello(hello: { routerId: Ipv4; senderIp: Ipv4; networks: Ipv4Prefix[] }): void {
+    if (!this.ospfEnabled) return;
+    // A neighbor is anyone advertising from an address on one of our
+    // OSPF-enabled networks.
+    const onOurs = this.ospfNetworks.some((n) =>
+      inSubnet(hello.senderIp, n.prefix.split("/")[0], maskOfPrefix(n.prefix)),
+    );
+    if (!onOurs) return;
+    const existing = this.ospfNeighbors.get(hello.senderIp);
+    const before = existing ? existing.networks.join(",") : "";
+    this.ospfNeighbors.set(hello.senderIp, {
+      address: hello.senderIp,
+      networks: hello.networks,
+    });
+    if (before !== hello.networks.join(",")) this.recomputeOspf();
+  }
+
+  /** Rebuild the OSPF-learned route set and the live RIB. */
+  private recomputeOspf(): void {
+    const next = new Map<Ipv4Prefix, RouteVia>();
+    for (const neighbor of this.ospfNeighbors.values()) {
+      for (const prefix of neighbor.networks) {
+        // Never import a network we are already directly connected to.
+        if (this.isConnected(prefix)) continue;
+        if (!next.has(prefix)) next.set(prefix, { nextHop: neighbor.address });
+      }
+    }
+    this.ospfRoutes = next;
+    this.rib = this.buildRib(this.ifaces, this.statics);
+  }
+
+  /** Whether `prefix` matches one of our connected interfaces. */
+  private isConnected(prefix: Ipv4Prefix): boolean {
+    for (const [port, cfg] of this.ifaces) {
+      if (cfg.ip === null || cfg.mask === null) continue;
+      if (networkOf(cfg.ip, cfg.mask) === prefix) return true;
+      void port;
+    }
+    return false;
   }
 
   /** Create (or replace) a named DHCP pool. */
@@ -376,6 +506,10 @@ export class Router implements DeviceModel {
       return;
     }
     const p = frame.payload;
+    if (p.kind === "ospf-hello") {
+      this.onOspfHello(p);
+      return;
+    }
     if (p.kind === "dhcp") {
       this.onDhcp(p, p, frame, port);
       return;
@@ -415,6 +549,14 @@ export class Router implements DeviceModel {
           "nextHop" in r.via ? `via ${r.via.nextHop}` : `via ${r.via.outPort}`,
       });
     }
+    // OSPF-learned routes, deduped against connected/static (those win).
+    for (const [prefix, via] of this.ospfRoutes) {
+      if (routes.some((r) => r.prefix === prefix)) continue;
+      routes.push({
+        prefix,
+        via: "nextHop" in via ? `via ${via.nextHop}` : `via ${via.outPort}`,
+      });
+    }
     const now = this.ctx?.now() ?? 0;
     return {
       kind: "router",
@@ -429,6 +571,17 @@ export class Router implements DeviceModel {
           router: p.router,
         })),
         leases: pruneLeases(this.leases, now).map((l) => ({ ...l })),
+      },
+      ospf: {
+        enabled: this.ospfEnabled,
+        routerId: this.ospfRouterId(),
+        networks: [...this.ospfNetworks],
+        neighbors: [...this.ospfNeighbors.values()].map((n) => ({
+          address: n.address,
+          state: "full" as const,
+        })),
+        advertised: this.ospfNetworks.map((n) => n.prefix),
+        learnedPrefixes: [...this.ospfRoutes.keys()],
       },
     };
   }
@@ -593,6 +746,9 @@ export class Router implements DeviceModel {
     }
     for (const r of statics) {
       rib.addStatic(r.prefix, r.via);
+    }
+    for (const [prefix, via] of this.ospfRoutes) {
+      rib.addOspf(prefix, via);
     }
     return rib;
   }

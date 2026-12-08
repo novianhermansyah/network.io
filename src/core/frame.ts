@@ -1,4 +1,4 @@
-import type { Ipv4, Mac } from "./types";
+import type { Ipv4, Ipv4Prefix, Mac } from "./types";
 
 /**
  * ICMP echo request/reply body. The reply echoes the request's `id` and
@@ -37,6 +37,18 @@ export interface Ipv4Packet {
 }
 
 /**
+ * An OSPF hello (P3, single-area). Simplified: no DBD/LSU exchange — the
+ * hello carries the sender's OSPF-enabled networks so a neighbor can
+ * install routes directly. Broadcast on every OSPF-enabled interface.
+ */
+export interface OspfHello {
+  kind: "ospf-hello";
+  routerId: Ipv4;
+  senderIp: Ipv4;
+  networks: Ipv4Prefix[];
+}
+
+/**
  * A DHCP message (P3): a deliberately small four-message exchange
  * (discover → offer → request → ack). DHCP rides directly in an Ethernet
  * frame (no IP header) because a client without an address cannot be
@@ -71,5 +83,5 @@ export interface EthernetFrame {
   dstMac: Mac;
   vlan: number | null;
   forwardCount: number;
-  payload: ArpPacket | Ipv4Packet | DhcpMessage;
+  payload: ArpPacket | Ipv4Packet | DhcpMessage | OspfHello;
 }

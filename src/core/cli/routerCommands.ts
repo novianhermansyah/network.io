@@ -17,9 +17,14 @@ function parseVlanId(s: string): number | null {
 }
 
 function formatShowRoute(state: RouterState): string {
-  const lines = ["Codes: C - connected, S - static"];
+  const lines = ["Codes: C - connected, S - static, O - OSPF"];
+  const ospfPrefixes = new Set(state.ospf.learnedPrefixes ?? []);
   for (const r of state.routes) {
-    const code = r.via.startsWith("directly connected") ? "C" : "S";
+    const code = r.via.startsWith("directly connected")
+      ? "C"
+      : ospfPrefixes.has(r.prefix)
+        ? "O"
+        : "S";
     if (code === "C") {
       lines.push(
         `${code}    ${r.prefix} is ${r.via}`,
@@ -56,6 +61,13 @@ function formatRunningConfig(state: RouterState): string {
     }
     if (!iface.up) {
       lines.push(" shutdown");
+    }
+    lines.push("!");
+  }
+  if (state.ospf.enabled) {
+    lines.push(`router ospf 1`);
+    for (const n of state.ospf.networks) {
+      lines.push(` network ${n.prefix} area ${n.area}`);
     }
     lines.push("!");
   }
@@ -177,6 +189,37 @@ export function routerCommands(r: Router): CommandDef[] {
           return;
         }
         return ERR_NOMATCH;
+      },
+    },
+    {
+      pattern: "router ospf <pid>",
+      modes: ["config"],
+      help: "Enable OSPF routing",
+      run: (args) => {
+        if (!/^\d+$/.test(args.pid)) return ERR_NOMATCH;
+        r.enableOspf();
+      },
+    },
+    {
+      pattern: "network <prefix> area <area>",
+      modes: ["config"],
+      help: "Add a network to an OSPF area",
+      run: (args) => {
+        if (!isPrefix(args.prefix)) return ERR_NOMATCH;
+        if (!/^\d+$/.test(args.area)) return ERR_NOMATCH;
+        r.addOspfNetwork(args.prefix, Number(args.area));
+      },
+    },
+    {
+      pattern: "show ip ospf neighbor",
+      modes: ["user", "privileged"],
+      help: "Show OSPF neighbors",
+      run: () => {
+        const lines = ["Neighbor        State"];
+        for (const n of r.getState().ospf.neighbors) {
+          lines.push(`${n.address.padEnd(16)}${n.state.toUpperCase()}`);
+        }
+        return lines.join("\n");
       },
     },
     {

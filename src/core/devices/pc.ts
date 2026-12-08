@@ -234,6 +234,7 @@ export class Pc implements DeviceModel {
       this.arpAgent?.onArpPacket(port, p);
       return;
     }
+    if (p.kind !== "ipv4") return;
     if (this.ip === null || p.dst !== this.ip) return;
     if (p.proto === "icmp") {
       if (this.consumeReply(p.src, p.payload)) return;
