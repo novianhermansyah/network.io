@@ -39,6 +39,8 @@ Known deviations from real IOS are documented in [docs/divergences.md](docs/dive
 
 - Design doc: [docs/superpowers/specs/2026-11-23-network-lab-platform-design.md](docs/superpowers/specs/2026-11-23-network-lab-platform-design.md)
 - Lab authoring guide: [docs/lab-authoring.md](docs/lab-authoring.md)
+- Device-model API reference: [docs/device-model-api.md](docs/device-model-api.md)
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - P0+P1 implementation plan: [docs/superpowers/plans/2026-11-23-sandbox-engine-p0-p1.md](docs/superpowers/plans/2026-11-23-sandbox-engine-p0-p1.md)
 
 ## Accounts & sync (optional)
