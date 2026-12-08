@@ -29,7 +29,9 @@ P0 + P1 + P2 and the app shell are done. What works today:
 - **Accounts & progress sync (optional)** — sign in with Google or email over a Supabase project of your own; forgot-password emails a link that opens a set-new-password panel in the app. Progress is local-first and backs up to the account when signed in. Without any configuration the app stays fully guest (setup in [Accounts & sync](#accounts--sync-optional) below).
 - **Dashboard home** — greeting, "lessons done / labs passed" stat cards, and — when you sign in with guest progress on the device — an explicit "Import guest progress?" prompt that never fires automatically.
 - **i18n** — visible UI strings resolve through `t()` against English and Bahasa Indonesia dictionaries; the header language picker displays native language names.
-- **Sample-lab loader** — "Load sample lab" in the Labs view lists the shipped sample labs for one-click loading into the workspace.
+- **Sample-lab gallery** — the Labs view lists every shipped lab with its topic and a short description, plus a search box and topic chips. Selection still loads the chosen lab through the same validator as an imported file.
+- **Extra device kinds** — besides PCs, switches, and routers, the workspace offers **firewalls** (stateful extended ACLs bound per interface direction, with permit/deny counters), **access points** (SSID + radio, association-gated wireless bridging), **servers** (switchable dns/http/dhcp services), **laptops** (wireless clients with a `Radio0` port), and **WAN clouds** (configurable latency and deterministic packet loss).
+- **Optional offline support** — production builds register a service worker, so after one successful load the app shell and its hashed assets open offline. Account/API traffic is never cached; development mode never registers a worker.
 
 The simulation is deterministic: identical request sequences produce identical snapshots (virtual time only — nothing wall-clock).
 
@@ -67,4 +69,6 @@ Leave the two variables unset — or skip `.env.local` entirely — and none of 
 
 ## Next up
 
-**Phase P4** — community polish: lab template gallery, contributor docs, device-model API docs, optional PWA/offline, and a 2D logical minimap. P3 (DHCP, OSPF, STP, L3 switch/SVI) now ships. The P4 plan is at [docs/superpowers/plans/2026-12-08-p4-community-polish.md](docs/superpowers/plans/2026-12-08-p4-community-polish.md).
+**P4 community polish is complete**: lab gallery, contributor guide, device-model API reference, 2D logical minimap, extra device kinds, a firewall lab, and optional PWA/offline. The phase plan is at [docs/superpowers/plans/2026-12-08-p4-community-polish.md](docs/superpowers/plans/2026-12-08-p4-community-polish.md).
+
+Likely next: more labs built on the new device kinds, and transport (TCP/UDP) modelling so checks can go beyond ICMP.

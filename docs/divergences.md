@@ -42,6 +42,8 @@ Network.io models a CCNA-style subset of IOS behavior. This page documents every
 
 20. **Servers expose services as state, not as traffic.** A server's `dns`/`http`/`dhcp` service is a switchable flag (`service <name> on`) that labs verify through device state; there is no simulated HTTP or DNS request/response.
 
-21. **Wireless association replaces the 802.11 join.** An AP's clients are associated by MAC (`associate <mac>`) once the radio is on and an SSID is set. There are no beacons, channels, rates, or 802.11 frames; wireless delivery is an engine-log event, and the AP carries no VLAN configuration.
+21. **Wireless association replaces the 802.11 join.** A laptop's `Radio0` port links to the AP's `Radio0` and the AP relays frames between that radio and its wired uplink, but only for MACs that are associated (`associate <mac>`) while the radio is on and an SSID is set. There are no beacons, channels, rates, or 802.11 frames, and the AP carries no VLAN configuration.
 
 22. **The firewall has stateful ACLs but no NAT/PAT.** Extended ACLs (`ip access-list extended`, `permit`/`deny <proto> <src> <dst>`, `ip access-group <acl> in|out`) filter transit traffic with an implicit deny, and a permitted flow's reverse direction is allowed without an explicit rule. NAT overload is not modelled: the packet model carries no transport ports, so PAT could not be distinguished from plain routing.
+
+23. **Offline support caches the app shell and hashed assets only.** A production build registers a service worker that caches the shell, the manifest, the icons, and the hash-named assets under `/assets/`. It never caches account, progress, or any cross-origin (Supabase) traffic, and it is not registered in development. The first visit must be online; later deploys replace the cache because every asset URL changes.
