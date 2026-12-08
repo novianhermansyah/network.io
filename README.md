@@ -65,4 +65,4 @@ Leave the two variables unset — or skip `.env.local` entirely — and none of 
 
 ## Next up
 
-**Phase P4** — community polish: lab template gallery, contributor docs, device-model API docs, optional PWA/offline, and a 2D logical minimap. P3 (DHCP, OSPF, STP, L3 switch/SVI) now ships.
+**Phase P4** — community polish: lab template gallery, contributor docs, device-model API docs, optional PWA/offline, and a 2D logical minimap. P3 (DHCP, OSPF, STP, L3 switch/SVI) now ships. The P4 plan is at [docs/superpowers/plans/2026-12-08-p4-community-polish.md](docs/superpowers/plans/2026-12-08-p4-community-polish.md).

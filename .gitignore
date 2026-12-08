@@ -3,3 +3,8 @@ dist
 # Local env config (e.g. the Supabase URL/anon key) — never committed.
 .env.local
 .env.*.local
+# Local tooling state — Claude Code worktrees/settings, SDD scratch, Vitest cache, graphify output.
+.claude/
+.superpowers/
+.vitest/
+graphify-out/
