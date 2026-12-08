@@ -518,6 +518,7 @@ export class Router implements DeviceModel {
       this.arpAgent?.onArpPacket(logical, p);
       return;
     }
+    if (p.kind !== "ipv4") return;
     const localIp = this.ipOf(p.dst);
     if (localIp !== null) {
       if (this.consumePingReply(p)) return;
