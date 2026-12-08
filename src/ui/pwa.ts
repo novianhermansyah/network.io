@@ -2,29 +2,37 @@
  * Optional PWA wiring: register the offline service worker in production
  * only, and never let a registration failure break the app.
  *
- * Why production-only: the dev server serves assets unhashed and transforms
- * modules on the fly, so a cached shell would go stale on every edit and
- * mask HMR. Offline support is a deployed-build concern.
+ * The worker lives at `public/sw.js`, so Vite copies it to the build root
+ * unchanged and it is served at `/sw.js`. A `data:`/hashed module URL
+ * cannot be registered as a service worker (the browser rejects it), which
+ * is why the worker is a static file rather than an `?url` import.
  *
- * Why a `?url` import: Vite emits `sw-source.js` as a hashed asset, so each
- * deploy gets a NEW worker URL — the browser sees a byte-different script,
- * installs it, and the versioned cache replaces the old one. Nothing here
- * touches Supabase or any API request.
+ * Why production-only: the dev server serves modules unhashed and
+ * transforms them on the fly, so a cached shell would go stale on every
+ * edit and mask HMR.
  */
-import swUrl from "./sw-source.js?url";
+export const SERVICE_WORKER_URL = "./sw.js";
 
-/** Register the service worker; resolves to whether one is now active. */
-export async function registerServiceWorker(): Promise<boolean> {
-  if (!import.meta.env.PROD) return false;
+/**
+ * Register the service worker; resolves to whether one is now registered.
+ *
+ * `isProd` is injectable so tests can exercise both branches without
+ * faking Vite's build-time `import.meta.env.PROD` (a baked boolean that
+ * `vi.stubEnv` cannot faithfully flip).
+ */
+export async function registerServiceWorker(
+  isProd: boolean = import.meta.env.PROD,
+): Promise<boolean> {
+  if (!isProd) return false;
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return false;
   }
   try {
-    const registration = await navigator.serviceWorker.register(swUrl, {
+    const registration = await navigator.serviceWorker.register(SERVICE_WORKER_URL, {
       scope: "./",
     });
-    // Force a waiting worker to take over on the current page load cycle.
-    if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
+    // If a new worker is already waiting, let it take over this page.
+    registration.waiting?.postMessage({ type: "SKIP_WAITING" });
     return true;
   } catch (err) {
     // Offline support is a bonus: a failed registration must never block
