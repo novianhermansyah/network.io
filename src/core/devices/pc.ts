@@ -3,7 +3,7 @@ import type {
   DeviceModel,
   PortInfo,
 } from "../device";
-import type { EthernetFrame, IcmpEcho, Ipv4Packet } from "../frame";
+import type { DhcpMessage, EthernetFrame, IcmpEcho, Ipv4Packet } from "../frame";
 import { ArpAgent } from "../net/arp";
 import type { Ipv4, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
@@ -43,6 +43,8 @@ export interface PcState {
   mask: Ipv4 | null;
   gateway: Ipv4 | null;
   arp: { ip: Ipv4; mac: Mac }[];
+  /** Where the current address came from (static by default). */
+  ipSource: "static" | "dhcp";
 }
 
 interface SeqState {
@@ -105,6 +107,9 @@ export class Pc implements DeviceModel {
   private readonly pending = new Map<Ipv4, { job: PingJobImpl; seq: number }[]>();
   private readonly jobs: PingJobImpl[] = [];
   private nextIcmpId: number;
+  private ipSource: "static" | "dhcp" = "static";
+  /** The outstanding DHCP transaction id, or null when no exchange runs. */
+  private dhcpXid: number | null = null;
 
   constructor(id: string) {
     this.id = id;
@@ -118,10 +123,39 @@ export class Pc implements DeviceModel {
   setIp(ip: Ipv4, mask: Ipv4): void {
     this.ip = ip;
     this.mask = mask;
+    this.ipSource = "static";
   }
 
   setGateway(ip: Ipv4): void {
     this.gateway = ip;
+  }
+
+  /**
+   * Begin a DHCP exchange: broadcast a discover on the wire and clear the
+   * current address until an ACK lands. The transaction id is derived from
+   * the MAC so a retry is deterministic.
+   */
+  startDhcp(): void {
+    if (!this.ctx) return;
+    const xid = (parseInt(this.mac.slice(-5).replace(/:/g, ""), 16) || 1) & 0xffff;
+    this.dhcpXid = xid;
+    this.ip = null;
+    this.mask = null;
+    this.gateway = null;
+    this.ipSource = "dhcp";
+    this.ctx.send(PC_PORT, {
+      kind: "ethernet",
+      srcMac: this.mac,
+      dstMac: BROADCAST_MAC,
+      vlan: null,
+      forwardCount: 0,
+      payload: {
+        kind: "dhcp",
+        op: "discover",
+        xid,
+        clientMac: this.mac,
+      },
+    });
   }
 
   attach(ctx: DeviceContext): void {
@@ -192,6 +226,10 @@ export class Pc implements DeviceModel {
   onFrame(port: PortId, frame: EthernetFrame): void {
     if (frame.dstMac !== this.mac && frame.dstMac !== BROADCAST_MAC) return;
     const p = frame.payload;
+    if (p.kind === "dhcp") {
+      this.onDhcp(p);
+      return;
+    }
     if (p.kind === "arp") {
       this.arpAgent?.onArpPacket(port, p);
       return;
@@ -221,7 +259,44 @@ export class Pc implements DeviceModel {
       mask: this.mask,
       gateway: this.gateway,
       arp,
+      ipSource: this.ipSource,
     };
+  }
+
+  /**
+   * DHCP client state machine: an OFFER for our transaction id makes us
+   * send a REQUEST (we accept the first server we hear); an ACK for that
+   * xid installs the lease and ends the exchange. Other messages are
+   * ignored, so a stray or duplicate server reply is harmless.
+   */
+  private onDhcp(msg: DhcpMessage): void {
+    if (this.ctx === null) return;
+    if (this.dhcpXid === null || msg.xid !== this.dhcpXid) return;
+    if (msg.op === "offer") {
+      this.ctx.send(PC_PORT, {
+        kind: "ethernet",
+        srcMac: this.mac,
+        dstMac: BROADCAST_MAC,
+        vlan: null,
+        forwardCount: 0,
+        payload: {
+          kind: "dhcp",
+          op: "request",
+          xid: this.dhcpXid,
+          clientMac: this.mac,
+          yiaddr: msg.yiaddr,
+          serverId: msg.serverId,
+        },
+      });
+      return;
+    }
+    if (msg.op === "ack" && msg.yiaddr !== undefined && msg.mask !== undefined) {
+      this.ip = msg.yiaddr;
+      this.mask = msg.mask;
+      if (msg.router !== undefined) this.gateway = msg.router;
+      this.ipSource = "dhcp";
+      this.dhcpXid = null;
+    }
   }
 
   /** One echo attempt: emitted at `seq * intervalMs` into the ping. */

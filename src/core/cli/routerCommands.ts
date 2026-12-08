@@ -1,5 +1,6 @@
 import type { Router, RouterState } from "../devices/router";
 import { parseSubinterfaceKey } from "../devices/router";
+import { networkOf } from "../net/rib";
 import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
 import { CliEngine } from "./engine";
 import { formatPing } from "./formatPing";
@@ -67,8 +68,25 @@ function formatRunningConfig(state: RouterState): string {
   return lines.join("\n");
 }
 
+function formatDhcpBindings(state: RouterState): string {
+  const lines = ["MAC address        IP address      Expires (ms)"];
+  for (const lease of state.dhcp.leases) {
+    lines.push(`${lease.mac.padEnd(19)}${lease.ip.padEnd(16)}${lease.expiresAt}`);
+  }
+  if (state.dhcp.pools.length > 0) {
+    lines.push("", "Pools:");
+    for (const pool of state.dhcp.pools) {
+      lines.push(` ${pool.name.padEnd(12)}${pool.network} ${pool.mask} router ${pool.router ?? "-"}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** The router command set: interface config, static routes, show, ping. */
 export function routerCommands(r: Router): CommandDef[] {
+  // The most recently created DHCP pool (config-mode context for the
+  // following `network`/`default-router` lines). Reset by each `ip dhcp pool`.
+  let activePool: string | null = null;
   return [
     {
       pattern: "interface <name>",
@@ -178,6 +196,47 @@ export function routerCommands(r: Router): CommandDef[] {
       modes: ["user", "privileged"],
       help: "Show the running configuration",
       run: () => formatRunningConfig(r.getState()),
+    },
+    {
+      pattern: "show dhcp binding",
+      modes: ["user", "privileged"],
+      help: "Show DHCP leases",
+      run: () => formatDhcpBindings(r.getState()),
+    },
+    // DHCP server pools (P3). `ip dhcp pool <name>` creates the pool and
+    // remembers it as the "current" pool for the next network/default-router.
+    {
+      pattern: "ip dhcp pool <name>",
+      modes: ["config"],
+      help: "Create a DHCP pool",
+      run: (args) => {
+        r.addDhcpPool(args.name);
+        activePool = args.name;
+      },
+    },
+    {
+      pattern: "network <net> <mask>",
+      modes: ["config"],
+      help: "Set the DHCP pool network",
+      run: (args) => {
+        if (!isIpv4(args.net) || !isIpv4(args.mask)) return ERR_NOMATCH;
+        if (activePool === null) return ERR_NOMATCH;
+        // Store the canonical prefix (`10.0.1.0/24`) for inPool matching.
+        r.configurePool(activePool, {
+          network: networkOf(args.net, args.mask),
+          mask: args.mask,
+        });
+      },
+    },
+    {
+      pattern: "default-router <ip>",
+      modes: ["config"],
+      help: "Set the DHCP default router",
+      run: (args) => {
+        if (!isIpv4(args.ip)) return ERR_NOMATCH;
+        if (activePool === null) return ERR_NOMATCH;
+        r.configurePool(activePool, { router: args.ip });
+      },
     },
     {
       pattern: "ping <ip>",

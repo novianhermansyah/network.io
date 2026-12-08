@@ -37,6 +37,29 @@ export interface Ipv4Packet {
 }
 
 /**
+ * A DHCP message (P3): a deliberately small four-message exchange
+ * (discover → offer → request → ack). DHCP rides directly in an Ethernet
+ * frame (no IP header) because a client without an address cannot be
+ * addressed by IP yet — the real protocol's same trick.
+ */
+export interface DhcpMessage {
+  kind: "dhcp";
+  op: "discover" | "offer" | "request" | "ack";
+  /** Transaction id, echoed through the exchange so replies match. */
+  xid: number;
+  /** The client hardware address the server answers. */
+  clientMac: Mac;
+  /** Offered/assigned address (offer, ack). */
+  yiaddr?: Ipv4;
+  /** Subnet mask (offer, ack). */
+  mask?: Ipv4;
+  /** Default gateway handed to the client (offer, ack). */
+  router?: Ipv4;
+  /** The server's own address, so the client can pick between offers. */
+  serverId?: Ipv4;
+}
+
+/**
  * An Ethernet II frame as it travels over a Link.
  *
  * `forwardCount` counts how many link deliveries the frame has made and
@@ -48,5 +71,5 @@ export interface EthernetFrame {
   dstMac: Mac;
   vlan: number | null;
   forwardCount: number;
-  payload: ArpPacket | Ipv4Packet;
+  payload: ArpPacket | Ipv4Packet | DhcpMessage;
 }

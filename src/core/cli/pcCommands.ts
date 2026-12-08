@@ -12,6 +12,7 @@ function formatIp(state: PcState): string {
     `IP address: ${state.ip ?? "not set"}`,
     `Subnet mask: ${state.mask ?? "not set"}`,
     `Default gateway: ${state.gateway ?? "not set"}`,
+    `Address source: ${state.ipSource}`,
   ].join("\n");
 }
 
@@ -26,6 +27,14 @@ function formatArp(state: PcState): string {
 /** The PC command set: address/gateway configuration, ping, and show. */
 export function pcCommands(pc: Pc): CommandDef[] {
   return [
+    {
+      pattern: "ip address dhcp",
+      modes: ["user"],
+      help: "Request an address from a DHCP server",
+      run: () => {
+        pc.startDhcp();
+      },
+    },
     {
       pattern: "ip address <ip> <mask>",
       modes: ["user"],

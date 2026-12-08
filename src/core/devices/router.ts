@@ -3,8 +3,10 @@ import type {
   DeviceModel,
   PortInfo,
 } from "../device";
-import type { EthernetFrame, Ipv4Packet } from "../frame";
+import type { DhcpMessage, EthernetFrame, Ipv4Packet } from "../frame";
 import { ArpAgent } from "../net/arp";
+import type { Lease, Pool } from "../net/dhcp";
+import { allocate, findLease, inPool, LEASE_TIME_MS, pruneLeases } from "../net/dhcp";
 import { Rib, inSubnet, networkOf } from "../net/rib";
 import type { RouteVia } from "../net/rib";
 import type { Ipv4, Ipv4Prefix, Mac, PortId } from "../types";
@@ -64,6 +66,11 @@ export interface RouterState {
     encapVlan: number | null;
   }[];
   routes: { prefix: Ipv4Prefix; via: string }[];
+  /** DHCP server pools + active leases (P3). */
+  dhcp: {
+    pools: { name: string; network: string; mask: Ipv4; router: Ipv4 | null }[];
+    leases: { mac: string; ip: Ipv4; expiresAt: number }[];
+  };
 }
 
 /** Per-interface configuration. */
@@ -128,6 +135,9 @@ export class Router implements DeviceModel {
   private readonly macs = new Map<PortId, Mac>();
   private readonly pingJobs: RouterPingJob[] = [];
   private nextPingIcmpId = 1;
+  /** DHCP server pools and their active leases (P3). */
+  private readonly pools = new Map<string, Pool>();
+  private leases: Lease[] = [];
 
   constructor(id: string, portCount: number = ROUTER_PORT_COUNT) {
     this.id = id;
@@ -216,6 +226,97 @@ export class Router implements DeviceModel {
     this.rib = rib;
   }
 
+  /** Create (or replace) a named DHCP pool. */
+  addDhcpPool(name: string): void {
+    this.pools.set(name, { name, network: "", mask: "0.0.0.0", router: null });
+  }
+
+  /** Configure the pool currently being edited (`ip dhcp pool <name>`). */
+  configurePool(name: string, cfg: { network?: string; mask?: Ipv4; router?: Ipv4 }): void {
+    const pool = this.pools.get(name);
+    if (!pool) return;
+    if (cfg.network !== undefined) pool.network = cfg.network;
+    if (cfg.mask !== undefined) pool.mask = cfg.mask;
+    if (cfg.router !== undefined) pool.router = cfg.router;
+  }
+
+  /** Every address the router itself holds (excluded from allocation). */
+  private reservedAddresses(): Set<Ipv4> {
+    const out = new Set<Ipv4>();
+    for (const iface of this.ifaces.values()) {
+      if (iface.ip !== null) out.add(iface.ip);
+    }
+    return out;
+  }
+
+  /** The pool an incoming DHCP request belongs to (by client subnet). */
+  private poolFor(): Pool | null {
+    for (const pool of this.pools.values()) {
+      if (pool.network === "" || pool.mask === "0.0.0.0") continue;
+      return pool;
+    }
+    return null;
+  }
+
+  /** Handle one DHCP client message (server side). */
+  private onDhcp(req: unknown, msg: DhcpMessage, frame: EthernetFrame, port: PortId): void {
+    if (!this.ctx) return;
+    const pool = this.poolFor();
+    if (!pool) return;
+    const now = this.ctx.now();
+    pruneLeases(this.leases, now);
+    if (msg.op === "discover") {
+      const reserved = this.reservedAddresses();
+      const ip = allocate(pool, this.leases, reserved, now);
+      if (ip === null) return;
+      // The pool's own server address is the pool's `router` (or the port's
+      // local address when unspecified).
+      const serverId = pool.router ?? this.ifaces.get(port)?.ip ?? "0.0.0.0";
+      this.ctx.send(port, {
+        kind: "ethernet",
+        srcMac: this.macOf(port),
+        dstMac: frame.srcMac,
+        vlan: frame.vlan,
+        forwardCount: 0,
+        payload: {
+          kind: "dhcp",
+          op: "offer",
+          xid: msg.xid,
+          clientMac: msg.clientMac,
+          yiaddr: ip,
+          mask: pool.mask,
+          router: pool.router ?? serverId,
+          serverId,
+        },
+      });
+      void req;
+      return;
+    }
+    if (msg.op === "request" && msg.yiaddr !== undefined) {
+      const existing = findLease(this.leases, msg.clientMac);
+      if (existing) existing.expiresAt = now + LEASE_TIME_MS;
+      else this.leases.push({ mac: msg.clientMac, ip: msg.yiaddr, expiresAt: now + LEASE_TIME_MS });
+      const serverId = pool.router ?? this.ifaces.get(port)?.ip ?? "0.0.0.0";
+      this.ctx.send(port, {
+        kind: "ethernet",
+        srcMac: this.macOf(port),
+        dstMac: frame.srcMac,
+        vlan: frame.vlan,
+        forwardCount: 0,
+        payload: {
+          kind: "dhcp",
+          op: "ack",
+          xid: msg.xid,
+          clientMac: msg.clientMac,
+          yiaddr: msg.yiaddr,
+          mask: pool.mask,
+          router: pool.router ?? serverId,
+          serverId,
+        },
+      });
+    }
+  }
+
   attach(ctx: DeviceContext): void {
     this.ctx = ctx;
     this.arpAgent = new ArpAgent({
@@ -275,6 +376,10 @@ export class Router implements DeviceModel {
       return;
     }
     const p = frame.payload;
+    if (p.kind === "dhcp") {
+      this.onDhcp(p, p, frame, port);
+      return;
+    }
     if (p.kind === "arp") {
       this.arpAgent?.onArpPacket(logical, p);
       return;
@@ -310,11 +415,21 @@ export class Router implements DeviceModel {
           "nextHop" in r.via ? `via ${r.via.nextHop}` : `via ${r.via.outPort}`,
       });
     }
+    const now = this.ctx?.now() ?? 0;
     return {
       kind: "router",
       hostname: this.hostname,
       interfaces,
       routes,
+      dhcp: {
+        pools: [...this.pools.values()].map((p) => ({
+          name: p.name,
+          network: p.network,
+          mask: p.mask,
+          router: p.router,
+        })),
+        leases: pruneLeases(this.leases, now).map((l) => ({ ...l })),
+      },
     };
   }
 
