@@ -211,6 +211,23 @@ export function routerCommands(r: Router): CommandDef[] {
       },
     },
     {
+      pattern: "show ip ospf",
+      modes: ["user", "privileged"],
+      help: "Show the OSPF process",
+      run: () => {
+        const ospf = r.getState().ospf;
+        if (!ospf.enabled) {
+          return "OSPF is not enabled.";
+        }
+        const lines = [
+          `Process 1, router id ${ospf.routerId}`,
+          `Networks: ${ospf.networks.map((n) => `${n.prefix} area ${n.area}`).join(", ")}`,
+          `Neighbors: ${ospf.neighbors.length}`,
+        ];
+        return lines.join("\n");
+      },
+    },
+    {
       pattern: "show ip ospf neighbor",
       modes: ["user", "privileged"],
       help: "Show OSPF neighbors",

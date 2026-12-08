@@ -18,6 +18,10 @@ P0 + P1 + P2 and the app shell are done. What works today:
 - **IOS-like CLI on every device** — the full user/privileged/config/interface ladder on switches and routers (`enable`, `configure terminal`, `interface ...`, `end`), a single-mode CLI on PCs; `hostname` and `show` commands where applicable. Commands abbreviate IOS-style (`conf t`, `int gi0/1`) when unambiguous.
 - **Ping** — `ping` from the PC and router CLIs, with pinned IOS-style output.
 - **Static routing** — per-interface IPv4 addressing on routers (`ip address`), connected and static routes (`ip route <prefix> <nextHop>`), and PC gateways (`ip default-gateway`).
+- **DHCP** — router DHCP server pools (`ip dhcp pool`, `network`, `default-router`) with deterministic lowest-free allocation; PCs lease with `ip address dhcp` (`show dhcp binding`).
+- **OSPF single-area** — `router ospf <pid>` + `network <prefix> area <n>`, hello-based adjacency, and learned O routes in the RIB (`show ip ospf`, `show ip ospf neighbor`).
+- **Spanning tree** — 802.1D basics: root election, root/designated/blocking roles, one blocked port per loop (`show spanning-tree`).
+- **L3 switch + SVI** — `interface Vlan<id>` + `ip address` gives a switch inter-VLAN routing without an external router.
 - **VLANs, trunks, and router-on-a-stick** — access and trunk ports with allowed-VLAN lists (`switchport mode ...`, `switchport trunk allowed vlan ...`), dot1Q subinterfaces on routers (`encapsulation dot1Q`), and VLAN-aware L2 switching (MAC learning, broadcast/unknown-unicast flooding, MAC table aging).
 - **Guided labs** — portable `netlab/1` lab files with objectives and live red/green auto-checks: author in the app or by hand-editing JSON, import/export, and pass/fail grading as the learner works. Five sample labs ship in [`content/en/labs/`](content/en/labs) (VLAN basics, VLAN trunking, host addressing, static routing, and inter-VLAN routing). Authoring guide: [docs/lab-authoring.md](docs/lab-authoring.md).
 - **Learning Paths** — the bundled `netpath/1` CCNA starter path has seven courses and ordered text/lab lessons. Browse the catalog, read lessons with a markdown-lite reader, mark text lessons complete, open lab lessons in the existing simulator, and see progress/continue targets update. Lab passes complete their referencing lesson automatically; path reset clears lesson and lab progress.
@@ -61,4 +65,4 @@ Leave the two variables unset — or skip `.env.local` entirely — and none of 
 
 ## Next up
 
-**Phase P3** — OSPF, STP, and DHCP simulation/content per the design doc. The Learning Paths starter experience is shipped; the next expansion is deeper protocol coverage and additional community-authored paths.
+**Phase P4** — community polish: lab template gallery, contributor docs, device-model API docs, optional PWA/offline, and a 2D logical minimap. P3 (DHCP, OSPF, STP, L3 switch/SVI) now ships.

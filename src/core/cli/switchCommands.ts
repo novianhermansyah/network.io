@@ -100,6 +100,27 @@ export function switchCommands(sw: Switch): CommandDef[] {
       run: () => formatInterfaces(sw),
     },
     {
+      pattern: "show spanning-tree",
+      modes: ["user", "privileged"],
+      help: "Show spanning-tree state",
+      run: () => {
+        const st = sw.getState();
+        const lines = [
+          `Bridge ${st.stp.bridgeId}`,
+          `Root ${st.stp.rootId} cost ${st.stp.rootCost}`,
+          `This bridge is ${st.stp.role === "root" ? "the root" : "non-root"}`,
+          "",
+          "Port      Role          Mode      VLAN",
+        ];
+        for (const i of st.interfaces) {
+          lines.push(
+            `${i.port.padEnd(10)}${i.stpRole.padEnd(14)}${i.mode.padEnd(10)}${i.accessVlan}`,
+          );
+        }
+        return lines.join("\n");
+      },
+    },
+    {
       pattern: "show vlan",
       modes: ["user", "privileged"],
       help: "Show VLAN port assignments",
