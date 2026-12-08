@@ -165,6 +165,10 @@ export const en = {
   "toolbar.addPc": "Add PC",
   "toolbar.addSwitch": "Add Switch",
   "toolbar.addRouter": "Add Router",
+  "toolbar.addFirewall": "Add Firewall",
+  "toolbar.addAp": "Add AP",
+  "toolbar.addServer": "Add Server",
+  "toolbar.addCloud": "Add Cloud",
 } satisfies Record<string, string>;
 
 /** The key contract every translation dictionary must satisfy. */

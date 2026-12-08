@@ -1,5 +1,9 @@
+import { makeApCli } from "../cli/apCommands";
+import { makeCloudCli } from "../cli/cloudCommands";
+import { makeFirewallCli } from "../cli/firewallCommands";
 import { makePcCli } from "../cli/pcCommands";
 import { makeRouterCli } from "../cli/routerCommands";
+import { makeServerCli } from "../cli/serverCommands";
 import { makeSwitchCli } from "../cli/switchCommands";
 import type { CliEngine } from "../cli/engine";
 import { SimulationEngine } from "../engine";
@@ -146,6 +150,14 @@ export class SimHost {
         return makeSwitchCli(dev);
       case "router":
         return makeRouterCli(dev);
+      case "firewall":
+        return makeFirewallCli(dev);
+      case "ap":
+        return makeApCli(dev);
+      case "server":
+        return makeServerCli(dev);
+      case "cloud":
+        return makeCloudCli(dev);
     }
   }
 

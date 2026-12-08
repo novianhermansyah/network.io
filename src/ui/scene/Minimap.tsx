@@ -25,6 +25,14 @@ function nodeColor(kind: DeviceKind): string {
       return "#eab308"; // yellow
     case "router":
       return "#ef4444"; // red
+    case "firewall":
+      return "#f97316"; // orange
+    case "server":
+      return "#22c55e"; // green
+    case "ap":
+      return "#a78bfa"; // violet
+    case "cloud":
+      return "#94a3b8"; // slate
   }
 }
 

@@ -39,3 +39,9 @@ Network.io models a CCNA-style subset of IOS behavior. This page documents every
 18. **STP is a deterministic topology model, not a BPDU FSM.** Port roles are computed from the neighbor bridge ids each switch has heard (lowest id wins ties), convergence is event-driven on link changes and role changes, and the port roles are `root`/`designated`/`blocking` (no listening/learning timers, no per-VLAN STP). Blocking ports drop data frames but still receive BPDUs.
 
 19. **L3 switch SVIs are router-like interfaces on a switch.** `interface Vlan<id>` + `ip address` creates an SVI; inter-VLAN routing happens in the switch model (ARP + per-SVI MAC). There is no `ip routing` toggle, no static routes on the switch, and the first ping through cold SVIs can lose its first echoes while ARP resolves (a real first-ping warm-up).
+
+20. **Servers expose services as state, not as traffic.** A server's `dns`/`http`/`dhcp` service is a switchable flag (`service <name> on`) that labs verify through device state; there is no simulated HTTP or DNS request/response.
+
+21. **Wireless association replaces the 802.11 join.** An AP's clients are associated by MAC (`associate <mac>`) once the radio is on and an SSID is set. There are no beacons, channels, rates, or 802.11 frames; wireless delivery is an engine-log event, and the AP carries no VLAN configuration.
+
+22. **The firewall has stateful ACLs but no NAT/PAT.** Extended ACLs (`ip access-list extended`, `permit`/`deny <proto> <src> <dst>`, `ip access-group <acl> in|out`) filter transit traffic with an implicit deny, and a permitted flow's reverse direction is allowed without an explicit rule. NAT overload is not modelled: the packet model carries no transport ports, so PAT could not be distinguished from plain routing.

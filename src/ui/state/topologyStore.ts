@@ -105,11 +105,15 @@ export interface CliResult {
   prompt: string;
 }
 
-/** Per-kind ID prefixes → `PC-1`, `SW-1`, `R-1`, ... */
+/** Per-kind ID prefixes. */
 const PREFIX: Record<DeviceKind, string> = {
   pc: "PC",
   switch: "SW",
   router: "R",
+  firewall: "FW",
+  ap: "AP",
+  server: "S",
+  cloud: "WAN",
 };
 
 /**
@@ -129,7 +133,15 @@ function endpointKey(ref: EndpointRef): string {
  */
 export function createTopologyStore(client: SimClient): TopologyStore {
   // Monotonic per-kind counters (never reused) closed over this store.
-  const counters: Record<DeviceKind, number> = { pc: 0, switch: 0, router: 0 };
+  const counters: Record<DeviceKind, number> = {
+  pc: 0,
+  switch: 0,
+  router: 0,
+  firewall: 0,
+  ap: 0,
+  server: 0,
+  cloud: 0,
+};
   /**
    * Cables known to the store: each cabled endpoint key maps to its peer.
    * Kept here (not derived from the snapshot) so `connect`'s guards are

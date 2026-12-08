@@ -370,6 +370,18 @@ function Workspace() {
         <button type="button" style={styles.button} onClick={() => addDevice("router")}>
           {t("toolbar.addRouter")}
         </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("firewall")}>
+          {t("toolbar.addFirewall")}
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("ap")}>
+          {t("toolbar.addAp")}
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("server")}>
+          {t("toolbar.addServer")}
+        </button>
+        <button type="button" style={styles.button} onClick={() => addDevice("cloud")}>
+          {t("toolbar.addCloud")}
+        </button>
       </div>
 
       <div style={styles.body}>

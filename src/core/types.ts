@@ -15,7 +15,14 @@ export type Ipv4Prefix = string;
 export type PortId = string;
 
 /** Kinds of device the simulator models. */
-export type DeviceKind = "pc" | "switch" | "router";
+export type DeviceKind =
+  | "pc"
+  | "switch"
+  | "router"
+  | "firewall"
+  | "ap"
+  | "server"
+  | "cloud";
 
 /** One specific port on one specific device. */
 export interface EndpointRef {

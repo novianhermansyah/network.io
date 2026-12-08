@@ -41,6 +41,10 @@ const DEFAULT_PORTS: Record<DeviceKind, string[]> = {
     "Gi0/8",
   ],
   router: ["Gi0/0", "Gi0/1", "Gi0/2", "Gi0/3"],
+  firewall: ["Gi0/0", "Gi0/1", "Gi0/2", "Gi0/3"],
+  server: ["Eth0"],
+  cloud: ["Wan0", "Wan1"],
+  ap: ["Eth0", "Radio0"],
 };
 
 /**

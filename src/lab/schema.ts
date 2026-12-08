@@ -61,7 +61,15 @@ export class LabValidationError extends Error {
 const SCHEMA_ID = "netlab/1";
 const CHECK_TYPES = ["connectivity", "config-match", "state"] as const;
 const CHECK_OPS = ["eq", "contains", "matches", "exists", "gte"] as const;
-const DEVICE_KINDS = ["pc", "switch", "router"] as const;
+const DEVICE_KINDS = [
+  "pc",
+  "switch",
+  "router",
+  "firewall",
+  "ap",
+  "server",
+  "cloud",
+] as const;
 const ROTATIONS = [0, 90, 180, 270] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

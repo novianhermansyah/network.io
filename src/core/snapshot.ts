@@ -1,11 +1,22 @@
+import type { ApState } from "./devices/ap";
+import type { CloudState } from "./devices/cloud";
+import type { FirewallState } from "./devices/firewall";
 import type { PcState } from "./devices/pc";
 import type { RouterState } from "./devices/router";
+import type { ServerState } from "./devices/server";
 import type { SwitchState } from "./devices/switch";
 import type { SimulationEngine } from "./engine";
 import type { DeviceKind, EndpointRef, PortId } from "./types";
 
 /** JSON-serializable state of a single device, verbatim from `getState()`. */
-export type DeviceState = PcState | SwitchState | RouterState;
+export type DeviceState =
+  | PcState
+  | SwitchState
+  | RouterState
+  | FirewallState
+  | ApState
+  | ServerState
+  | CloudState;
 
 /** A device's ports and their link attachment at snapshot time. */
 export interface PortSnapshot {

@@ -159,4 +159,8 @@ export const id = {
   "toolbar.addPc": "Tambah PC",
   "toolbar.addSwitch": "Tambah Switch",
   "toolbar.addRouter": "Tambah Router",
+  "toolbar.addFirewall": "Tambah Firewall",
+  "toolbar.addAp": "Tambah AP",
+  "toolbar.addServer": "Tambah Server",
+  "toolbar.addCloud": "Tambah Cloud",
 } satisfies Record<string, string>;
