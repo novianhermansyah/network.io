@@ -5,8 +5,10 @@ import type {
 } from "../device";
 import { betterBridgeId, computeRoles, makeBpdu } from "../net/stp";
 import type { Bpdu, PortBpdu, StpPortRole } from "../net/stp";
-import type { EthernetFrame } from "../frame";
-import type { Mac, PortId } from "../types";
+import type { EthernetFrame, Ipv4Packet } from "../frame";
+import { ArpAgent } from "../net/arp";
+import { networkOf, inSubnet } from "../net/rib";
+import type { Ipv4, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
 
 /** Default number of switch ports. */
@@ -49,6 +51,8 @@ export interface SwitchState {
     /** Spanning-tree role for this port (P3). */
     stpRole: StpPortRole;
   }[];
+  /** Layer-3 SVIs (P3): VLAN id + interface address. */
+  svi: { vlan: number; ip: Ipv4; mask: Ipv4 }[];
   /** Spanning-tree summary (P3). */
   stp: {
     bridgeId: string;
@@ -99,6 +103,14 @@ export class Switch implements DeviceModel {
   private rootId: string;
   private rootCost = 0;
   private stpRoleMap: Record<string, StpPortRole> = {};
+  /** Layer-3 SVIs keyed by VLAN id (P3). */
+  private readonly svis = new Map<number, { ip: Ipv4; mask: Ipv4 }>();
+  /** ARP cache used by the SVIs; one agent covers every VLAN. */
+  private arpAgent: ArpAgent | null = null;
+  /** Per-SVI MACs (derived once). */
+  private readonly sviMacs = new Map<number, Mac>();
+  /** Routed packets waiting for a next-hop ARP resolution, keyed by target. */
+  private readonly pendingRoute = new Map<Ipv4, { outVlan: number; pkt: Ipv4Packet }[]>();
 
   constructor(id: string, portCount: number = SWITCH_PORT_COUNT) {
     this.id = id;
@@ -152,8 +164,77 @@ export class Switch implements DeviceModel {
     return this.vlanCfg.get(port) ?? DEFAULT_VLAN_CFG;
   }
 
+  /** Configure an SVI (`interface Vlan<id>` + `ip address`). */
+  setSvi(vlan: number, cfg: { ip?: Ipv4; mask?: Ipv4 }): void {
+    const cur = this.svis.get(vlan) ?? { ip: "0.0.0.0", mask: "0.0.0.0" };
+    this.svis.set(vlan, {
+      ip: cfg.ip !== undefined ? cfg.ip : cur.ip,
+      mask: cfg.mask !== undefined ? cfg.mask : cur.mask,
+    });
+  }
+
+  /** Whether `vlan` is a valid configured SVI name (`Vlan<id>`). */
+  hasSvi(vlan: number): boolean {
+    return this.svis.has(vlan);
+  }
+
+  private sviMac(vlan: number): Mac {
+    let mac = this.sviMacs.get(vlan);
+    if (!mac) {
+      mac = deriveMac(this.id, `Vlan${vlan}`);
+      this.sviMacs.set(vlan, mac);
+    }
+    return mac;
+  }
+
+  private sviForIp(ip: Ipv4): number | null {
+    for (const [vlan, cfg] of this.svis) {
+      if (cfg.ip === ip) return vlan;
+    }
+    return null;
+  }
+
   attach(ctx: DeviceContext): void {
     this.ctx = ctx;
+    this.arpAgent = new ArpAgent({
+      now: () => ctx.now(),
+      localMac: (ip) => {
+        const vlan = this.sviForIp(ip);
+        return vlan === null ? null : this.sviMac(vlan);
+      },
+      sendTo: (_port, pkt) => {
+        // Resolve the outgoing SVI either by sender IP (replies) or by the
+        // target's subnet (requests for a host, not the SVI itself).
+        let vlan = this.sviForIp(pkt.senderIp) ?? this.sviForIp(pkt.targetIp);
+        if (vlan === null) {
+          for (const [v, cfg] of this.svis) {
+            if (inSubnet(pkt.targetIp, cfg.ip, cfg.mask)) { vlan = v; break; }
+          }
+        }
+        if (vlan === null) return;
+        const svi = this.svis.get(vlan)!;
+        if (!pkt.senderMac) pkt.senderMac = this.sviMac(vlan);
+        if (!pkt.senderIp) pkt.senderIp = svi.ip;
+        const dstMac =
+          pkt.op === "request" ? BROADCAST_MAC : (pkt.targetMac ?? BROADCAST_MAC);
+        this.sendOnVlan(vlan, {
+          kind: "ethernet",
+          srcMac: this.sviMac(vlan),
+          dstMac,
+          vlan: null,
+          forwardCount: 0,
+          payload: pkt,
+        });
+      },
+      onResolved: (ip) => {
+        const queue = this.pendingRoute.get(ip);
+        if (queue === undefined) return;
+        this.pendingRoute.delete(ip);
+        for (const { outVlan, pkt } of queue) {
+          this.forwardRouted(outVlan, ip, pkt);
+        }
+      },
+    });
     // Advertise once at t=0; further BPDUs go out on link changes and on
     // role changes only (event-driven, so engine.drain() terminates).
     ctx.schedule(0, () => this.advertise());
@@ -185,6 +266,27 @@ export class Switch implements DeviceModel {
     }
     // A blocking port carries no data frames (loop prevention).
     if (this.stpRole(port) === "blocking") return;
+    // ARP for our SVIs is answered here; other ARP frames are switched
+    // normally below. A request for a local SVI IP is fully handled here.
+    if (frame.payload.kind === "arp") {
+      if (frame.payload.op === "request" && this.sviForIp(frame.payload.targetIp) !== null) {
+        this.ctx?.send(port, {
+          kind: "ethernet",
+          srcMac: this.sviMac(this.sviForIp(frame.payload.targetIp)!),
+          dstMac: frame.srcMac,
+          vlan: null, forwardCount: 0,
+          payload: {
+            kind: "arp", op: "reply",
+            senderMac: this.sviMac(this.sviForIp(frame.payload.targetIp)!),
+            senderIp: frame.payload.targetIp,
+            targetMac: frame.payload.senderMac,
+            targetIp: frame.payload.senderIp,
+          },
+        });
+        return;
+      }
+      this.arpAgent?.onArpPacket(port, frame.payload);
+    }
     const now = this.ctx?.now() ?? 0;
     const cfg = this.getVlanCfg(port);
 
@@ -198,6 +300,24 @@ export class Switch implements DeviceModel {
     } else {
       vid = frame.vlan ?? 1;
       if (cfg.allowedVlans !== null && !cfg.allowedVlans.includes(vid)) return;
+    }
+
+    // Layer-3 termination/routing for our SVIs (P3). A frame addressed to
+    // an SVI MAC (or a routed packet to another SVI's subnet) is handled
+    // here instead of being switched.
+    if (frame.payload.kind === "ipv4") {
+      const pkt = frame.payload;
+      const sviMacHit = [...this.svis.keys()].some(
+        (v) => this.sviMac(v) === frame.dstMac,
+      );
+      const toSviIp = this.sviForIp(pkt.dst) !== null;
+      const routable = [...this.svis.entries()].some(([v, cfg]) =>
+        v !== vid && inSubnet(pkt.dst, cfg.ip, cfg.mask),
+      );
+      if (sviMacHit || toSviIp || routable) {
+        this.onIpv4(vid, frame, pkt);
+        return;
+      }
     }
 
     // Learn source MAC per (vlan, mac).
@@ -248,6 +368,82 @@ export class Switch implements DeviceModel {
         payload: frame.payload,
       });
     }
+  }
+
+  /** Emit `frame` out of every access/trunk port serving `vlan`. */
+  private sendOnVlan(vlan: number, frame: EthernetFrame): void {
+    for (const p of this.ports) {
+      const cfg = this.getVlanCfg(p.id);
+      if (!this.getPortConfig(p.id).up) continue;
+      if (cfg.mode === "access") {
+        if (cfg.accessVlan !== vlan) continue;
+        this.ctx?.send(p.id, { ...frame, vlan: null });
+      } else {
+        if (cfg.allowedVlans !== null && !cfg.allowedVlans.includes(vlan)) continue;
+        this.ctx?.send(p.id, { ...frame, vlan });
+      }
+    }
+  }
+
+  /** Layer-3 handling for an IPv4 frame ingressing VLAN `vid`. */
+  private onIpv4(vid: number, frame: EthernetFrame, pkt: Ipv4Packet): void {
+    // Destination is one of our SVIs: answer ICMP echo directly.
+    const dstVlan = this.sviForIp(pkt.dst);
+    if (dstVlan !== null) {
+      if (pkt.proto === "icmp") {
+        this.sendOnVlan(dstVlan, {
+          kind: "ethernet",
+          srcMac: this.sviMac(dstVlan),
+          dstMac: frame.srcMac,
+          vlan: null,
+          forwardCount: 0,
+          payload: {
+            kind: "ipv4",
+            src: pkt.dst,
+            dst: pkt.src,
+            ttl: 64,
+            proto: "icmp",
+            payload: pkt.payload,
+          },
+        });
+      }
+      return;
+    }
+    // Route to another SVI's subnet (inter-VLAN).
+    for (const [outVlan, cfg] of this.svis) {
+      if (!inSubnet(pkt.dst, cfg.ip, cfg.mask)) continue;
+      if (outVlan === vid) return; // same subnet: pure L2, already switched
+      this.routeVia(outVlan, pkt);
+      return;
+    }
+  }
+
+  /** Resolve the next hop on `outVlan`; queue the packet until it does. */
+  private routeVia(outVlan: number, pkt: Ipv4Packet): void {
+    const mac = this.arpAgent?.lookup(pkt.dst) ?? null;
+    if (mac !== null) {
+      this.forwardRouted(outVlan, mac, pkt);
+      return;
+    }
+    let queue = this.pendingRoute.get(pkt.dst);
+    if (!queue) {
+      queue = [];
+      this.pendingRoute.set(pkt.dst, queue);
+    }
+    queue.push({ outVlan, pkt });
+    this.arpAgent?.resolve(`Vlan${outVlan}`, pkt.dst);
+  }
+
+  /** Send a routed packet out of `outVlan` to `mac`. */
+  private forwardRouted(outVlan: number, dstMac: Mac, pkt: Ipv4Packet): void {
+    this.sendOnVlan(outVlan, {
+      kind: "ethernet",
+      srcMac: this.sviMac(outVlan),
+      dstMac,
+      vlan: null,
+      forwardCount: 0,
+      payload: { ...pkt, ttl: pkt.ttl - 1 },
+    });
   }
 
   onLinkState(_port: PortId, _up: boolean): void {
@@ -327,6 +523,11 @@ export class Switch implements DeviceModel {
           stpRole: this.stpRole(p.id),
         };
       }),
+      svi: [...this.svis.entries()].map(([vlan, cfg]) => ({
+        vlan,
+        ip: cfg.ip,
+        mask: cfg.mask,
+      })),
       stp: {
         bridgeId: this.bridgeId,
         rootId: this.rootId,

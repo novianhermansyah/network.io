@@ -1,5 +1,6 @@
 import type { Switch } from "../devices/switch";
 import { CliEngine } from "./engine";
+import { isIpv4 } from "./validators";
 import type { CommandDef } from "./registry";
 
 const ERR_NOMATCH = "% Invalid input detected at '^' marker.";
@@ -109,6 +110,15 @@ export function switchCommands(sw: Switch): CommandDef[] {
       modes: ["config"],
       help: "Configure an interface",
       run: (args, ctx) => {
+        // `interface Vlan10` enters config-if scoped to the SVI (P3). The
+        // SVI is created lazily the first time `ip address` runs on it.
+        const svi = /^vlan(\d+)$/i.exec(args.name);
+        if (svi) {
+          const vlan = parseVlanId(svi[1]);
+          if (vlan === null) return ERR_NOMATCH;
+          ctx.setMode("config-if", { interface: `Vlan${vlan}` });
+          return;
+        }
         // Parameter values match exactly but case-insensitively: `int gi0/1`
         // finds port Gi0/1 and enters config-if scoped to the real port id.
         const port = sw.ports.find(
@@ -116,6 +126,18 @@ export function switchCommands(sw: Switch): CommandDef[] {
         );
         if (!port) return ERR_NOMATCH;
         ctx.setMode("config-if", { interface: port.id });
+      },
+    },
+    {
+      pattern: "ip address <ip> <mask>",
+      modes: ["config-if"],
+      help: "Set an SVI IP address and mask",
+      run: (args, ctx) => {
+        const iface = ctx.currentInterface();
+        const vlan = iface ? /^Vlan(\d+)$/.exec(iface) : null;
+        if (!vlan) return ERR_NOMATCH;
+        if (!isIpv4(args.ip) || !isIpv4(args.mask)) return ERR_NOMATCH;
+        sw.setSvi(Number(vlan[1]), { ip: args.ip, mask: args.mask });
       },
     },
     {
