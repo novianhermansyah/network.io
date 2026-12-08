@@ -242,7 +242,7 @@ describe("evaluateCheck", () => {
 
     // eq: deep-equal — a whole interface entry matches regardless of key
     // order (JSON.stringify-based equality would fail here).
-    expect(evaluateCheck(host, state("SW1", "interfaces[Gi0/1]", "eq", { accessVlan: 10, mode: "access", port: "Gi0/1", allowedVlans: [1] })).pass).toBe(true);
+    expect(evaluateCheck(host, state("SW1", "interfaces[Gi0/1]", "eq", { accessVlan: 10, mode: "access", port: "Gi0/1", allowedVlans: [1], stpRole: "designated" })).pass).toBe(true);
     expect(evaluateCheck(host, state("SW1", "interfaces[Gi0/1].accessVlan", "eq", 20))).toEqual({
       pass: false,
       detail: "path 'interfaces[Gi0/1].accessVlan': expected 20, got 10",

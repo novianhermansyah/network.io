@@ -30,6 +30,8 @@ class TestHost implements DeviceModel {
   }
 
   onFrame(_port: PortId, frame: EthernetFrame): void {
+    // STP BPDUs are control plane (P3); data-frame assertions ignore them.
+    if (frame.payload.kind === "bpdu") return;
     this.frames.push(frame);
   }
 
@@ -226,12 +228,14 @@ describe("VLAN forwarding matrix", () => {
       mode: "access",
       accessVlan: 1,
       allowedVlans: [1],
+      stpRole: "designated",
     });
     expect(st.interfaces.find((i) => i.port === "Gi0/8")).toEqual({
       port: "Gi0/8",
       mode: "access",
       accessVlan: 1,
       allowedVlans: [1],
+      stpRole: "designated",
     });
   });
 

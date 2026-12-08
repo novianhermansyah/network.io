@@ -3,8 +3,11 @@ import type {
   DeviceModel,
   PortInfo,
 } from "../device";
+import { betterBridgeId, computeRoles, makeBpdu } from "../net/stp";
+import type { Bpdu, PortBpdu, StpPortRole } from "../net/stp";
 import type { EthernetFrame } from "../frame";
 import type { Mac, PortId } from "../types";
+import { deriveMac } from "../types";
 
 /** Default number of switch ports. */
 export const SWITCH_PORT_COUNT = 8;
@@ -12,6 +15,8 @@ export const SWITCH_PORT_COUNT = 8;
 export const SWITCH_MAC_TTL_MS = 300_000;
 
 const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
+/** The STP multicast MAC BPDUs are sent to. */
+const STP_MULTICAST = "01:80:c2:00:00:00";
 
 /** Key for the (vlan, mac) MAC table; unique per pair. */
 function macKey(vlan: number, mac: Mac): string {
@@ -41,7 +46,17 @@ export interface SwitchState {
     mode: "access" | "trunk";
     accessVlan: number;
     allowedVlans: number[] | null;
+    /** Spanning-tree role for this port (P3). */
+    stpRole: StpPortRole;
   }[];
+  /** Spanning-tree summary (P3). */
+  stp: {
+    bridgeId: string;
+    rootId: string;
+    rootCost: number;
+    /** `root` when this switch is the spanning-tree root. */
+    role: "root" | "non-root";
+  };
 }
 
 /**
@@ -75,9 +90,22 @@ export class Switch implements DeviceModel {
   private readonly portCfg = new Map<PortId, PortCfg>();
   private readonly vlanCfg = new Map<PortId, VlanCfg>();
 
+  /** STP bridge id: fixed priority plus a deterministic MAC. */
+  private readonly bridgeId: string;
+  /** The MAC half of `bridgeId` (used as the frame source). */
+  private readonly bridgeMac: Mac;
+  /** Best BPDU heard per port. */
+  private readonly portBpdus = new Map<PortId, Bpdu | null>();
+  private rootId: string;
+  private rootCost = 0;
+  private stpRoleMap: Record<string, StpPortRole> = {};
+
   constructor(id: string, portCount: number = SWITCH_PORT_COUNT) {
     this.id = id;
     this.hostname = id;
+    this.bridgeMac = deriveMac(id, "bridge");
+    this.bridgeId = `32768:${this.bridgeMac}`;
+    this.rootId = this.bridgeId;
     this.ports = Array.from({ length: portCount }, (_, i) => ({
       id: "Gi0/" + (i + 1),
     }));
@@ -126,12 +154,37 @@ export class Switch implements DeviceModel {
 
   attach(ctx: DeviceContext): void {
     this.ctx = ctx;
+    // Advertise once at t=0; further BPDUs go out on link changes and on
+    // role changes only (event-driven, so engine.drain() terminates).
+    ctx.schedule(0, () => this.advertise());
+  }
+
+  /** STP role of a port (for snapshots and forwarding). */
+  private stpRole(port: PortId): StpPortRole {
+    return this.stpRoleMap[port] ?? "designated";
   }
 
   onFrame(port: PortId, frame: EthernetFrame): void {
     this.ctx; // ensure attached
     // Admin-down ingress: frames arriving on a shutdown port are dropped.
     if (!this.getPortConfig(port).up) return;
+    if (frame.payload.kind === "bpdu") {
+      // Ignore our own BPDUs that a loop could return to us.
+      if (frame.payload.senderId === this.bridgeId) return;
+      const current = this.portBpdus.get(port) ?? null;
+      if (current === null || this.bpduBetter(frame.payload, current)) {
+        this.portBpdus.set(port, frame.payload);
+        // Recompute; advertise only when our STP state actually changed, so
+        // the exchange converges (root/cost only ever improve) and terminates.
+        const before = `${this.rootId}/${this.rootCost}/${JSON.stringify(this.stpRoleMap)}`;
+        this.recomputeRoles();
+        const after = `${this.rootId}/${this.rootCost}/${JSON.stringify(this.stpRoleMap)}`;
+        if (before !== after) this.advertise();
+      }
+      return;
+    }
+    // A blocking port carries no data frames (loop prevention).
+    if (this.stpRole(port) === "blocking") return;
     const now = this.ctx?.now() ?? 0;
     const cfg = this.getVlanCfg(port);
 
@@ -198,7 +251,55 @@ export class Switch implements DeviceModel {
   }
 
   onLinkState(_port: PortId, _up: boolean): void {
-    // Link state does not affect MAC learning.
+    // A link coming up is a chance to (re-)advertise: the initial
+    // `schedule(0)` run can fire before any link exists, so without this a
+    // freshly-cabled switch would never be heard.
+    this.recomputeRoles();
+    this.advertise();
+  }
+
+  /** Recompute roles + root info from the BPDUs heard on every port. */
+  private recomputeRoles(): void {
+    const heard: PortBpdu[] = this.ports.map((p) => ({
+      port: p.id,
+      bpdu: this.portBpdus.get(p.id) ?? null,
+    }));
+    const links = heard.map((h) => ({
+      port: h.port,
+      neighborId: h.bpdu?.senderId ?? null,
+    }));
+    const { roles, rootId, rootCost } = computeRoles(this.bridgeId, links);
+    this.rootId = rootId;
+    this.rootCost = rootCost;
+    this.stpRoleMap = roles;
+  }
+
+  /** Send a BPDU out of every designated (forwarding) port. */
+  private advertise(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const outbound = makeBpdu(this.bridgeId, this.rootId, this.rootCost);
+    for (const p of this.ports) {
+      if (this.stpRole(p.id) !== "designated") continue;
+      ctx.send(p.id, {
+        kind: "ethernet",
+        srcMac: this.bridgeMac,
+        dstMac: STP_MULTICAST,
+        vlan: null,
+        forwardCount: 0,
+        payload: outbound,
+      });
+    }
+  }
+
+  /** Whether `candidate` is a better BPDU than the one already heard. */
+  private bpduBetter(candidate: Bpdu, current: Bpdu): boolean {
+    if (betterBridgeId(candidate.rootId, current.rootId)) return true;
+    if (candidate.rootId !== current.rootId) return false;
+    if (candidate.rootPathCost !== current.rootPathCost) {
+      return candidate.rootPathCost < current.rootPathCost;
+    }
+    return betterBridgeId(candidate.senderId, current.senderId);
   }
 
   /** Lazily expire stale MAC entries and return a snapshot of the state. */
@@ -223,8 +324,15 @@ export class Switch implements DeviceModel {
           mode: cfg.mode,
           accessVlan: cfg.accessVlan,
           allowedVlans: cfg.allowedVlans ? [...cfg.allowedVlans] : null,
+          stpRole: this.stpRole(p.id),
         };
       }),
+      stp: {
+        bridgeId: this.bridgeId,
+        rootId: this.rootId,
+        rootCost: this.rootCost,
+        role: this.rootId === this.bridgeId ? "root" : "non-root",
+      },
     };
   }
 }

@@ -27,6 +27,8 @@ class TestHost implements DeviceModel {
   }
 
   onFrame(_port: PortId, frame: EthernetFrame): void {
+    // STP BPDUs are control plane (P3); data-frame assertions ignore them.
+    if (frame.payload.kind === "bpdu") return;
     this.frames.push(frame);
   }
 

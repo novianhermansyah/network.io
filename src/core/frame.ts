@@ -1,3 +1,4 @@
+import type { Bpdu } from "./net/stp";
 import type { Ipv4, Ipv4Prefix, Mac } from "./types";
 
 /**
@@ -83,5 +84,5 @@ export interface EthernetFrame {
   dstMac: Mac;
   vlan: number | null;
   forwardCount: number;
-  payload: ArpPacket | Ipv4Packet | DhcpMessage | OspfHello;
+  payload: ArpPacket | Ipv4Packet | DhcpMessage | OspfHello | Bpdu;
 }
