@@ -78,6 +78,8 @@ export const id = {
 
   "lab.sample.heading": "Muat lab contoh",
   "lab.sample.difficulty": "Tingkat kesulitan",
+  "lab.sample.search": "Cari lab berdasarkan judul atau topik",
+  "lab.sample.empty": "Tidak ada lab yang cocok dengan pencarian.",
 
   "lab.run.empty": "Belum ada lab dimuat. Impor file lab JSON untuk memulai.",
   "lab.run.passed": "Lab lulus",

@@ -84,6 +84,8 @@ export const en = {
 
   "lab.sample.heading": "Load sample lab",
   "lab.sample.difficulty": "Difficulty",
+  "lab.sample.search": "Search labs by title or topic",
+  "lab.sample.empty": "No labs match your search.",
 
   "lab.run.empty": "No lab loaded. Import a lab JSON file to begin.",
   "lab.run.passed": "Lab passed",

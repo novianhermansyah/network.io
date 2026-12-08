@@ -1,38 +1,76 @@
 /**
- * The sample-lab picker: a "Load sample lab" section listing the shipped
- * sample labs (title, difficulty, and tags from each doc's `meta`) in
- * the Lab tab's RUN view — the in-app path to the starter content.
+ * The sample-lab gallery: a searchable, topic-filtered list of the shipped
+ * labs (title, difficulty, tags, and the catalogue's topic/description) in
+ * the Lab tab — the in-app path to the starter content.
  *
  * The list follows the ACTIVE language: `listSamples`/`selectSample` read
  * `getSampleLabs(lang)` (per-file `en` fallback), defaulting to the live
  * `useLang` store so plain callers and tests keep working. Selection is
- * index-based into that localized list; `listSamples` is the pure mapping
- * (testable without the DOM) and `selectSample` is the click path, which
- * hands the chosen `LabDoc` to a `loadLab`-shaped callback.
+ * index-based into the FULL localized list, so filtering never changes what
+ * a click loads.
  */
 import type { CSSProperties } from "react";
+import { useState } from "react";
 import { useStore } from "zustand";
 import { t, useLang } from "../../i18n";
-import { getSampleLabs } from "../../lab/samples";
+import { getSampleLabIds, getSampleLabs } from "../../lab/samples";
 import type { LabDoc } from "../../lab/schema";
+import { catalogueTopics, getCatalogue } from "../catalogue";
+import type { CatalogueEntry } from "../catalogue";
 import { defaultStore } from "../state/topologyStore";
 
 /** One selectable sample entry (index-based selection into the locale's list). */
 export interface SampleEntry {
   index: number;
+  id: string;
   title: string;
   difficulty?: number;
   tags?: string[];
+  topic: string;
+  description?: string;
 }
 
-/** Map the locale's sample labs onto the picker's selectable entries. */
+/** Map the locale's sample labs onto the gallery's selectable entries. */
 export function listSamples(lang: string = useLang.getState().lang): SampleEntry[] {
-  return getSampleLabs(lang).map((doc, index) => ({
-    index,
-    title: doc.meta.title,
-    difficulty: doc.meta.difficulty,
-    tags: doc.meta.tags,
-  }));
+  const catalogue = getCatalogue(lang);
+  // The loader's id list is index-aligned with getSampleLabs(lang), so each
+  // doc's catalogue entry is simply catalogue[id].
+  const ids = getSampleLabIds(lang);
+  return getSampleLabs(lang).map((doc, index) => {
+    const id = ids[index] ?? doc.meta.title;
+    const entry: CatalogueEntry | undefined = catalogue[id];
+    return {
+      index,
+      id,
+      title: doc.meta.title,
+      difficulty: doc.meta.difficulty,
+      tags: doc.meta.tags,
+      topic: entry?.topic ?? "",
+      description: entry?.description,
+    };
+  });
+}
+
+/**
+ * Filter entries by a free-text query (title/topic/description) and an
+ * optional topic. Pure, so the search behaviour is unit-testable without
+ * the DOM; an empty query and null topic keep every entry.
+ */
+export function filterSamples(
+  entries: SampleEntry[],
+  query: string,
+  topic: string | null,
+): SampleEntry[] {
+  const q = query.trim().toLowerCase();
+  return entries.filter((e) => {
+    if (topic !== null && e.topic !== topic) return false;
+    if (q === "") return true;
+    return (
+      e.title.toLowerCase().includes(q) ||
+      e.topic.toLowerCase().includes(q) ||
+      (e.description !== undefined && e.description.toLowerCase().includes(q))
+    );
+  });
 }
 
 /** Selection path for one entry: `load` (a `loadLab` seam) gets the doc. */
@@ -55,6 +93,44 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: 600,
     textTransform: "uppercase",
     letterSpacing: "0.04em",
+    color: "var(--text-mute)",
+  },
+  search: {
+    width: "100%",
+    boxSizing: "border-box",
+    margin: "0 0 6px",
+    padding: "4px 8px",
+    fontSize: "12px",
+    fontFamily: "inherit",
+    color: "var(--text)",
+    background: "var(--bg)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)",
+  },
+  topics: {
+    display: "flex",
+    gap: "4px",
+    flexWrap: "wrap",
+    margin: "0 0 8px",
+  },
+  topic: {
+    padding: "1px 8px",
+    fontSize: "10px",
+    fontFamily: "inherit",
+    background: "var(--panel)",
+    color: "var(--text-dim)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-sm)",
+    cursor: "pointer",
+  },
+  topicActive: {
+    background: "var(--bg)",
+    color: "var(--text)",
+    borderColor: "var(--text-mute)",
+  },
+  empty: {
+    margin: "4px 0",
+    fontSize: "11px",
     color: "var(--text-mute)",
   },
   list: {
@@ -84,6 +160,10 @@ const styles: Record<string, CSSProperties> = {
   title: {
     fontWeight: 600,
   },
+  description: {
+    fontSize: "11px",
+    color: "var(--text-dim)",
+  },
   meta: {
     fontSize: "11px",
     color: "var(--text-mute)",
@@ -105,43 +185,81 @@ const styles: Record<string, CSSProperties> = {
 };
 
 /**
- * The picker section: one row per sample (title, difficulty, tags), each
- * row a button that loads that sample's doc through the store's `loadLab`.
+ * The gallery: a search box and topic chips over one row per sample
+ * (title, topic/description, difficulty, tags), each row a button that
+ * loads that sample's doc through the store's `loadLab`.
  */
 export function LabSamplePicker() {
   // Subscribe to the active language so the list re-renders on switch.
   const lang = useStore(useLang, (s) => s.lang);
+  const [query, setQuery] = useState("");
+  const [topic, setTopic] = useState<string | null>(null);
+
+  const all = listSamples(lang);
+  const topics = catalogueTopics(getCatalogue(lang));
+  const shown = filterSamples(all, query, topic);
   const load = (doc: LabDoc) => defaultStore.getState().loadLab(doc);
+
   return (
     <div style={styles.section}>
       <p style={styles.heading}>{t("lab.sample.heading")}</p>
-      <ul style={styles.list}>
-        {listSamples(lang).map((entry) => (
-          <li key={entry.index}>
+      <input
+        type="search"
+        style={styles.search}
+        placeholder={t("lab.sample.search")}
+        aria-label={t("lab.sample.search")}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {topics.length > 0 && (
+        <div style={styles.topics}>
+          {topics.map((name) => (
             <button
+              key={name}
               type="button"
-              style={styles.row}
-              onClick={() => selectSample(entry.index, load, lang)}
+              style={topic === name ? { ...styles.topic, ...styles.topicActive } : styles.topic}
+              aria-pressed={topic === name}
+              onClick={() => setTopic(topic === name ? null : name)}
             >
-              <span style={styles.title}>{entry.title}</span>
-              {entry.difficulty !== undefined && (
-                <span style={styles.meta}>
-                  {t("lab.sample.difficulty")} {entry.difficulty}
-                </span>
-              )}
-              {entry.tags !== undefined && entry.tags.length > 0 && (
-                <span style={styles.tags}>
-                  {entry.tags.map((tag) => (
-                    <span key={tag} style={styles.tag}>
-                      {tag}
-                    </span>
-                  ))}
-                </span>
-              )}
+              {name}
             </button>
-          </li>
-        ))}
-      </ul>
+          ))}
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <p style={styles.empty}>{t("lab.sample.empty")}</p>
+      ) : (
+        <ul style={styles.list}>
+          {shown.map((entry) => (
+            <li key={entry.index}>
+              <button
+                type="button"
+                style={styles.row}
+                onClick={() => selectSample(entry.index, load, lang)}
+              >
+                <span style={styles.title}>{entry.title}</span>
+                {entry.description !== undefined && (
+                  <span style={styles.description}>{entry.description}</span>
+                )}
+                {entry.difficulty !== undefined && (
+                  <span style={styles.meta}>
+                    {t("lab.sample.difficulty")} {entry.difficulty}
+                  </span>
+                )}
+                {entry.tags !== undefined && entry.tags.length > 0 && (
+                  <span style={styles.tags}>
+                    {entry.tags.map((tag) => (
+                      <span key={tag} style={styles.tag}>
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

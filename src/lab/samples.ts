@@ -11,6 +11,12 @@ import { parseLab } from "./schema";
 
 export interface LabLoader {
   getSampleLabs(lang: string): LabDoc[];
+  /**
+   * The ordered lab ids backing `getSampleLabs(lang)`: index N here is the
+   * doc at index N of that list, for every locale. Lets callers recover a
+   * doc's file-stem id (which `LabDoc` does not carry).
+   */
+  getSampleLabIds(lang: string): string[];
   getLab(id: string, lang: string): LabDoc | null;
 }
 
@@ -56,6 +62,13 @@ export function createLabLoader(rawFiles: Record<string, unknown>): LabLoader {
         return doc ? [doc] : [];
       });
     },
+    getSampleLabIds(lang: string): string[] {
+      // Same inclusion rule as getSampleLabs: an id is present when it has
+      // either a localized doc or an EN fallback, so the two stay in step.
+      return ordered.filter(
+        (id) => byLang.get(lang)?.has(id) || byLang.get("en")?.has(id),
+      );
+    },
     getLab(id: string, lang: string): LabDoc | null {
       return byLang.get(lang)?.get(id) ?? byLang.get("en")?.get(id) ?? null;
     },
@@ -71,6 +84,11 @@ const defaultLabLoader = createLabLoader(shippedLabFiles);
 
 export function getSampleLabs(lang: string): LabDoc[] {
   return defaultLabLoader.getSampleLabs(lang);
+}
+
+/** The ordered ids backing `getSampleLabs(lang)` — index-aligned with it. */
+export function getSampleLabIds(lang: string): string[] {
+  return defaultLabLoader.getSampleLabIds(lang);
 }
 
 /** Resolve one lab by filename stem for a locale, falling back to EN. */
