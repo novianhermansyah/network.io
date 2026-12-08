@@ -20,6 +20,7 @@ import { Dashboard } from "./Dashboard";
 import { LoginScreen, PasswordRecovery, setRememberedEntry } from "./LoginScreen";
 import { viewStore, type View } from "./viewState";
 import { Scene } from "./scene/Scene";
+import { Minimap } from "./scene/Minimap";
 import { CliConsole } from "./panels/CliConsole";
 import { DevicePanel } from "./panels/DevicePanel";
 import { LabAuthorPanel } from "./panels/LabAuthorPanel";
@@ -374,6 +375,7 @@ function Workspace() {
       <div style={styles.body}>
         <div style={styles.canvas} aria-label={t("shell.topologyCanvas")}>
           <Scene />
+          <Minimap />
         </div>
 
         <aside style={styles.panels} aria-label={t("shell.panels")}>
