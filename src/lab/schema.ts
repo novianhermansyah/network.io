@@ -34,7 +34,15 @@ export interface LabObjective {
 }
 
 export type LabCheck =
-  | { type: "connectivity"; from: string; to: string; proto?: "icmp" }
+  | {
+      type: "connectivity";
+      from: string;
+      to: string;
+      /** `icmp` (ping, default) or a transport probe on `port`. */
+      proto?: "icmp" | "tcp" | "udp";
+      /** Destination port for tcp/udp probes (required then, ignored for icmp). */
+      port?: number;
+    }
   | {
       type: "config-match";
       device: string;
@@ -295,8 +303,30 @@ function validateCheck(
     } else if (!deviceIds.has(value.to)) {
       errors.push(`${p}.to: references unknown device ${JSON.stringify(value.to)}`);
     }
-    if (value.proto !== undefined && value.proto !== "icmp") {
-      errors.push(`${p}.proto: only "icmp" is accepted${describeValue(value.proto)}`);
+    if (
+      value.proto !== undefined &&
+      value.proto !== "icmp" &&
+      value.proto !== "tcp" &&
+      value.proto !== "udp"
+    ) {
+      errors.push(
+        `${p}.proto: must be "icmp", "tcp", or "udp"${describeValue(value.proto)}`,
+      );
+    }
+    const proto = value.proto ?? "icmp";
+    if (proto === "tcp" || proto === "udp") {
+      if (
+        typeof value.port !== "number" ||
+        !Number.isInteger(value.port) ||
+        value.port < 1 ||
+        value.port > 65535
+      ) {
+        errors.push(
+          `${p}.port: a transport check (proto "${proto}") needs a port 1-65535${describeValue(value.port)}`,
+        );
+      }
+    } else if (proto === "icmp" && value.port !== undefined) {
+      errors.push(`${p}.port: only meaningful for "tcp"/"udp" checks`);
     }
     return;
   }

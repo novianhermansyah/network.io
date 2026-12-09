@@ -9,6 +9,7 @@
     "dhcp-addressing": { "topic": "IP Services", "description": "Build a DHCP pool on the router and lease addresses to two PCs automatically." },
     "ospf-single-area": { "topic": "Dynamic Routing", "description": "Bring two routers up in OSPF and let them learn each other's LANs without static routes." },
     "stp-loop-prevention": { "topic": "Switching", "description": "Cable a triangle of switches and see spanning tree elect a root and block one port." },
-    "wireless-access": { "topic": "Wireless", "description": "Configure an AP's SSID and radio, join a laptop, and reach the wired LAN." }
+    "wireless-access": { "topic": "Wireless", "description": "Configure an AP's SSID and radio, join a laptop, and reach the wired LAN." },
+    "web-server-transport": { "topic": "TCP/UDP Transport", "description": "Start HTTP and DNS services, then prove a client can open TCP 80 and query UDP 53." }
   }
 }

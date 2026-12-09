@@ -8,6 +8,7 @@ import { makeServerCli } from "../cli/serverCommands";
 import { makeSwitchCli } from "../cli/switchCommands";
 import type { CliEngine } from "../cli/engine";
 import { SimulationEngine } from "../engine";
+import { PROBE_TIMEOUT_MS } from "../net/transport";
 import { snapshot } from "../snapshot";
 import type { EndpointRef } from "../types";
 import { createDevice } from "./factory";
@@ -51,7 +52,13 @@ export class SimHost {
   /** Apply one request; returns any CLI-specific fields for the response. */
   private dispatch(
     req: WorkerRequest,
-  ): { cliOutput?: string; prompt?: string } | undefined {
+  ):
+    | {
+        cliOutput?: string;
+        prompt?: string;
+        probe?: Extract<WorkerResponse, { ok: true }>["probe"];
+      }
+    | undefined {
     switch (req.type) {
       case "init": {
         // Replace the whole topology with a fresh engine and registries.
@@ -88,6 +95,10 @@ export class SimHost {
         const output = cli.exec(req.line);
         // `prompt` is the device's prompt AFTER the command ran.
         return { cliOutput: output, prompt: cli.prompt };
+      }
+      case "probe": {
+        const outcome = this.runProbe(req.deviceId, req.proto, req.dst, req.port);
+        return { probe: outcome };
       }
       case "advance":
         this.engine.advance(req.ms);
@@ -164,10 +175,38 @@ export class SimHost {
     }
   }
 
+  /**
+   * Run one TCP/UDP probe from `deviceId` to `dst`:`port`, advancing the
+   * clock until the outcome is final. Only host-like devices (pc, laptop,
+   * server) can probe; anything else is a host error.
+   */
+  private runProbe(
+    deviceId: string,
+    proto: "tcp" | "udp",
+    dst: string,
+    port: number,
+  ): Extract<WorkerResponse, { ok: true }>["probe"] {
+    const dev = this.devices.get(deviceId);
+    if (!dev) throw new Error(`unknown device: ${deviceId}`);
+    if (dev.kind !== "pc" && dev.kind !== "laptop" && dev.kind !== "server") {
+      throw new Error(`device '${deviceId}' cannot send transport probes`);
+    }
+    const handle = dev.probeTransport(proto, dst, port);
+    this.engine.advance(PROBE_TIMEOUT_MS);
+    return {
+      proto,
+      dst,
+      port,
+      sent: handle.outcome.sent,
+      received: handle.outcome.received,
+      success: handle.outcome.success,
+    };
+  }
+
   /** Build an ok response: snapshot + new logs (+ any CLI fields). */
   private ok(
     id: number,
-    extra?: { cliOutput?: string; prompt?: string },
+    extra?: { cliOutput?: string; prompt?: string; probe?: Extract<WorkerResponse, { ok: true }>["probe"] },
   ): WorkerResponse {
     const snap = snapshot(this.engine);
     const logs = this.engine.getLogs().slice(this.logCursor);

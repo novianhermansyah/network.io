@@ -71,6 +71,18 @@ export class SimulationEngine {
   }
 
   /**
+   * The DeviceContext for a registered device. Exposed so host-level
+   * helpers (transport probes) can run on a device's behalf without
+   * reaching into the link registry.
+   */
+  contextForDevice(deviceId: string): DeviceContext {
+    if (!this.devices.has(deviceId)) {
+      throw new Error(`unknown device: ${deviceId}`);
+    }
+    return this.contextFor(deviceId);
+  }
+
+  /**
    * Run all queued events at or before `now() + ms`, stepping the clock
    * through each event's time as it runs, then set the clock to
    * `now() + ms`. Bounded by `MAX_EVENTS_PER_DRAIN`.

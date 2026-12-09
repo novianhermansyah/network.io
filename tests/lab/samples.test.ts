@@ -22,6 +22,7 @@ import dhcpJson from "../../content/en/labs/dhcp-addressing.json";
 import ospfJson from "../../content/en/labs/ospf-single-area.json";
 import stpJson from "../../content/en/labs/stp-loop-prevention.json";
 import wirelessJson from "../../content/en/labs/wireless-access.json";
+import webServerJson from "../../content/en/labs/web-server-transport.json";
 
 /** The ok variant of a response; throws with the host error otherwise. */
 function ok(res: WorkerResponse): Extract<WorkerResponse, { ok: true }> {
@@ -84,9 +85,10 @@ describe("sample labs", () => {
       ospfJson,
       stpJson,
       wirelessJson,
+      webServerJson,
     ].map((json) => parseLab(json));
-    // SAMPLE_LABS parses each at module load and holds exactly these ten.
-    expect(SAMPLE_LABS).toHaveLength(10);
+    // SAMPLE_LABS parses each at module load and holds exactly these eleven.
+    expect(SAMPLE_LABS).toHaveLength(11);
     for (const doc of docs) expect(SAMPLE_LABS).toContainEqual(doc);
 
     // Pinned starter content: the success-criterion lab (Task 7's topology).
@@ -363,6 +365,20 @@ describe("sample labs", () => {
       ["acl-bound", true],
       ["server-reachable", true],
       ["counters-moved", true],
+    ]);
+  });
+
+  it("transport lab boots red and solves under its reference script", () => {
+    const { host, runner } = bootAllRed(byTitle("Web Server Availability (TCP/UDP)"));
+    const results = solve(host, runner, [
+      ["SRV1", "service http on"],
+      ["SRV1", "service dns on"],
+    ]);
+    expect(results.map((r) => [r.id, r.result.pass])).toEqual([
+      ["http-on", true],
+      ["dns-on", true],
+      ["tcp-reach", true],
+      ["udp-reach", true],
     ]);
   });
 });

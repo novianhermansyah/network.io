@@ -3,7 +3,7 @@ import type {
   DeviceModel,
   PortInfo,
 } from "../device";
-import type { DhcpMessage, EthernetFrame, Ipv4Packet } from "../frame";
+import type { DhcpMessage, EthernetFrame, Ipv4Packet, IcmpIpv4Packet } from "../frame";
 import { ArpAgent } from "../net/arp";
 import type { Lease, Pool } from "../net/dhcp";
 import { allocate, findLease, inPool, LEASE_TIME_MS, pruneLeases } from "../net/dhcp";
@@ -578,6 +578,7 @@ export class Router implements DeviceModel {
     if (p.kind !== "ipv4") return;
     const localIp = this.ipOf(p.dst);
     if (localIp !== null) {
+      if (p.proto !== "icmp") return; // routers do not listen on TCP/UDP
       if (this.consumePingReply(p)) return;
       this.answerEcho(p, localIp);
       return;
@@ -684,7 +685,7 @@ export class Router implements DeviceModel {
   }
 
   /** Answer an ICMP echo request addressed to `localIp`. */
-  private answerEcho(req: Ipv4Packet, localIp: Ipv4): void {
+  private answerEcho(req: IcmpIpv4Packet, localIp: Ipv4): void {
     this.routeOut({
       kind: "ipv4",
       src: localIp,
@@ -723,7 +724,7 @@ export class Router implements DeviceModel {
    * true when the packet is reply-shaped for one of our jobs (even when
    * too late to count), so it is never answered as a request.
    */
-  private consumePingReply(p: Ipv4Packet): boolean {
+  private consumePingReply(p: IcmpIpv4Packet): boolean {
     for (const job of this.pingJobs) {
       if (job.id !== p.payload.id || job.dst !== p.src) continue;
       if (

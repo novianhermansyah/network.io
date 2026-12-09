@@ -175,8 +175,16 @@ function evaluatePredicate(host: SimHost, check: PredicateCheck): CheckResult {
  */
 function evaluateConnectivity(
   host: SimHost,
-  check: { from: string; to: string },
+  check: {
+    from: string;
+    to: string;
+    proto?: "icmp" | "tcp" | "udp";
+    port?: number;
+  },
 ): CheckResult {
+  if (check.proto === "tcp" || check.proto === "udp") {
+    return evaluateTransport(host, check.from, check.to, check.proto, check.port ?? 0);
+  }
   const got = fetchSnapshot(host);
   if ("error" in got) {
     return { pass: false, detail: `snapshot unavailable: ${got.error}` };
@@ -228,6 +236,59 @@ function evaluateConnectivity(
   return {
     pass: output.includes("Success rate is 100 percent"),
     detail: `ping ${toIp}: ${line ?? "no ping result"}`,
+  };
+}
+
+/**
+ * Evaluate a TCP/UDP connectivity check: resolve `to`'s current IP, run
+ * one transport probe from `from`, and PASS iff a reply came back.
+ */
+function evaluateTransport(
+  host: SimHost,
+  fromId: string,
+  toId: string,
+  proto: "tcp" | "udp",
+  port: number,
+): CheckResult {
+  const got = fetchSnapshot(host);
+  if ("error" in got) {
+    return { pass: false, detail: `snapshot unavailable: ${got.error}` };
+  }
+  const devices = got.snapshot.devices;
+  const from = devices.find((d) => d.id === fromId);
+  if (!from) return { pass: false, detail: `unknown device '${fromId}'` };
+  const to = devices.find((d) => d.id === toId);
+  if (!to) return { pass: false, detail: `unknown device '${toId}'` };
+  if (to.kind !== "pc" && to.kind !== "laptop" && to.kind !== "server") {
+    return { pass: false, detail: "transport target must be a PC, laptop, or server" };
+  }
+  const toIp = (to.state as PcState).ip;
+  if (toIp === null) {
+    return { pass: false, detail: `transport target '${toId}' has no ip configured` };
+  }
+  if (from.kind !== "pc" && from.kind !== "laptop" && from.kind !== "server") {
+    return {
+      pass: false,
+      detail: `transport source '${fromId}' must be a pc, laptop, or server`,
+    };
+  }
+  const res = host.handle({
+    id: REQ_ID,
+    type: "probe",
+    deviceId: fromId,
+    proto,
+    dst: toIp,
+    port,
+  });
+  if (!res.ok || res.probe === undefined) {
+    return {
+      pass: false,
+      detail: `probe ${proto}/${port} failed: ${res.ok ? "no result" : res.error}`,
+    };
+  }
+  return {
+    pass: res.probe.success,
+    detail: `${proto} ${toIp}:${port}: ${res.probe.received}/${res.probe.sent} replies`,
   };
 }
 

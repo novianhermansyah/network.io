@@ -96,7 +96,7 @@ interface EthernetFrame {
   forwardCount: number;         // hop counter, engine-owned
   payload:
     | ArpPacket
-    | Ipv4Packet      // ACK: proto "icmp" + IcmpEcho payload only
+    | Ipv4Packet      // proto: "icmp" (IcmpEcho) | "tcp" (TcpSegment) | "udp" (UdpDatagram)
     | DhcpMessage
     | OspfHello
     | Bpdu;

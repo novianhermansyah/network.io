@@ -29,6 +29,20 @@ export type WorkerRequest =
   | { id: number; type: "remove-link"; a: EndpointRef }
   | { id: number; type: "set-link-up"; a: EndpointRef; up: boolean }
   | { id: number; type: "cli"; deviceId: string; line: string }
+  /**
+   * Run one transport probe from `deviceId` to `dst`:`port` and let time
+   * run until its outcome is final. A host-level RPC (not a CLI line), so
+   * labs can grade TCP/UDP reachability without a device owning a
+   * `connect` command yet.
+   */
+  | {
+      id: number;
+      type: "probe";
+      deviceId: string;
+      proto: "tcp" | "udp";
+      dst: string;
+      port: number;
+    }
   | { id: number; type: "advance"; ms: number }
   | { id: number; type: "snapshot" };
 
@@ -44,5 +58,14 @@ export type WorkerResponse =
       logs: string[];
       cliOutput?: string;
       prompt?: string;
+      /** Set on a successful `probe` request. */
+      probe?: {
+        proto: "tcp" | "udp";
+        dst: string;
+        port: number;
+        sent: number;
+        received: number;
+        success: boolean;
+      };
     }
   | { id: number; ok: false; error: string };

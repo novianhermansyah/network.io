@@ -9,6 +9,7 @@
     "dhcp-addressing": { "topic": "Layanan IP", "description": "Buat pool DHCP di router dan sewakan alamat ke dua PC secara otomatis." },
     "ospf-single-area": { "topic": "Routing Dinamis", "description": "Aktifkan OSPF pada dua router agar keduanya mempelajari LAN satu sama lain tanpa static route." },
     "stp-loop-prevention": { "topic": "Switching", "description": "Buat segitiga switch dan amati spanning tree memilih root serta memblokir satu port." },
-    "wireless-access": { "topic": "Nirkabel", "description": "Atur SSID dan radio AP, hubungkan laptop, lalu jangkau LAN kabel." }
+    "wireless-access": { "topic": "Nirkabel", "description": "Atur SSID dan radio AP, hubungkan laptop, lalu jangkau LAN kabel." },
+    "web-server-transport": { "topic": "Transport TCP/UDP", "description": "Nyalakan layanan HTTP dan DNS, lalu buktikan klien bisa membuka TCP 80 dan bertanya UDP 53." }
   }
 }

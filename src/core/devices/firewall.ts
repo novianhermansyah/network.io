@@ -20,7 +20,7 @@
  * semantics.
  */
 import type { DeviceContext, DeviceModel, PortInfo } from "../device";
-import type { EthernetFrame, Ipv4Packet } from "../frame";
+import type { EthernetFrame, Ipv4Packet, IcmpIpv4Packet } from "../frame";
 import { ArpAgent } from "../net/arp";
 import { Rib, networkOf, inSubnet } from "../net/rib";
 import type { Ipv4, Ipv4Prefix, Mac, PortId } from "../types";
@@ -226,6 +226,7 @@ export class Firewall implements DeviceModel {
 
     const localIp = this.ipOf(p.dst);
     if (localIp !== null) {
+      if (p.proto !== "icmp") return; // firewalls do not listen on TCP/UDP
       this.answerEcho(p, localIp, port);
       return;
     }
@@ -416,7 +417,7 @@ export class Firewall implements DeviceModel {
   }
 
   /** Answer an echo request addressed to one of our interface IPs. */
-  private answerEcho(req: Ipv4Packet, localIp: Ipv4, port: PortId): void {
+  private answerEcho(req: IcmpIpv4Packet, localIp: Ipv4, port: PortId): void {
     const mac = this.arpAgent?.lookup(req.src) ?? null;
     if (mac === null) {
       // Resolve the requester first; the reply is not time-critical and

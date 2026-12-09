@@ -72,8 +72,9 @@ describe("parseLab", () => {
   });
 
   it("invalid_lab_rejected_cleanly", () => {
-    // Bad schema id + unknown check type + missing objective text + proto 'tcp'
-    // must all land in ONE LabValidationError; nothing is loaded partially.
+    // Bad schema id + unknown check type + missing objective text + an
+    // unsupported proto must all land in ONE LabValidationError; nothing
+    // is loaded partially.
     const raw = minimalLab();
     raw.schema = "netlab/2";
     raw.objectives = [
@@ -86,7 +87,7 @@ describe("parseLab", () => {
         id: "obj-2",
         title: "Bad proto",
         text: "Ping across.",
-        check: { type: "connectivity", from: "pc-a", to: "sw1", proto: "tcp" },
+        check: { type: "connectivity", from: "pc-a", to: "sw1", proto: "sctp" },
       },
     ];
     const err = expectValidationError(raw);
@@ -96,6 +97,51 @@ describe("parseLab", () => {
     expect(err.errors.some((e) => e.includes("objectives[0].text"))).toBe(true);
     expect(err.errors.some((e) => e.includes("objectives[1].check.proto"))).toBe(true);
     expect(err.message).toContain("schema");
+  });
+
+  it("transport connectivity checks need a valid port", () => {
+    // tcp/udp is accepted, but only WITH a port 1-65535.
+    const raw = minimalLab();
+    raw.objectives = [
+      {
+        id: "obj-1",
+        title: "Transport",
+        text: "Reach the web server.",
+        check: { type: "connectivity", from: "pc-a", to: "sw1", proto: "tcp" },
+      },
+    ];
+    const err = expectValidationError(raw);
+    expect(err.errors.some((e) => e.includes("objectives[0].check.port"))).toBe(true);
+
+    // A valid transport check parses; icmp must not carry a port.
+    const valid = minimalLab();
+    valid.objectives = [
+      {
+        id: "obj-1",
+        title: "Transport",
+        text: "Reach the web server.",
+        check: { type: "connectivity", from: "pc-a", to: "sw1", proto: "tcp", port: 80 },
+      },
+    ];
+    expect(parseLab(valid).objectives[0].check).toEqual({
+      type: "connectivity",
+      from: "pc-a",
+      to: "sw1",
+      proto: "tcp",
+      port: 80,
+    });
+
+    const badIcmp = minimalLab();
+    badIcmp.objectives = [
+      {
+        id: "obj-1",
+        title: "Transport",
+        text: "Ping.",
+        check: { type: "connectivity", from: "pc-a", to: "sw1", port: 80 },
+      },
+    ];
+    const err2 = expectValidationError(badIcmp);
+    expect(err2.errors.some((e) => e.includes("objectives[0].check.port"))).toBe(true);
   });
 
   it("objective text is required and preserved verbatim", () => {

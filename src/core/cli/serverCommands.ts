@@ -73,14 +73,18 @@ export function makeServerCli(server: Server): CliEngine {
       run: () => formatIp(server.getState()),
     },
     {
-      pattern: "show services",
+      pattern: "show listeners",
       modes: ["user"],
-      help: "Show service status",
+      help: "Show transport listeners (TCP and UDP)",
       run: () => {
         const st = server.getState();
-        return SERVER_SERVICES.map(
-          (s) => `${s.padEnd(6)} ${st.services[s] ? "running" : "stopped"}`,
-        ).join("\n");
+        const tcp = st.listeners.tcp.map((e) => Number(e.split(":")[0])).sort();
+        const udp = st.listeners.udp.map((e) => Number(e.split(":")[0])).sort();
+        const lines = ["TCP listeners:"];
+        for (const p of tcp) lines.push(`  port ${p}`);
+        lines.push("UDP listeners:");
+        for (const p of udp) lines.push(`  port ${p}`);
+        return lines.join("\n") || "  (none)";
       },
     },
     {

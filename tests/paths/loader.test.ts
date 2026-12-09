@@ -134,10 +134,10 @@ describe("content loaders", () => {
 
     // Real shipped labs under content/en/labs/ load and validate via getSampleLabs.
     const realEn = getSampleLabs("en");
-    expect(realEn).toHaveLength(10);
+    expect(realEn).toHaveLength(11);
     expect(realEn).toEqual(SAMPLE_LABS);
-    // Every shipped lab has an `id` twin, so `id` resolves all 5 too.
-    expect(getSampleLabs("id")).toHaveLength(10);
+    // Every shipped lab has an `id` twin, so `id` resolves all too.
+    expect(getSampleLabs("id")).toHaveLength(11);
 
     // Historical sample order (index-based picker selection depends on it):
     // success-criterion, vlan-basics, static-routing first, then the newer
@@ -152,6 +152,7 @@ describe("content loaders", () => {
       "Dynamic Routing with OSPF",
       "Spanning Tree and Loop Prevention",
       "VLAN Trunking Between Two Switches",
+      "Web Server Availability (TCP/UDP)",
       "Wireless Access: SSID and Client Join",
     ]);
     // Same ids in the same order per locale; only the human titles differ.
@@ -166,6 +167,7 @@ describe("content loaders", () => {
       "Routing Dinamis dengan OSPF",
       "Spanning Tree dan Pencegahan Loop",
       "VLAN Trunking Antara Dua Switch",
+      "Ketersediaan Web Server (TCP/UDP)",
       "Akses Nirkabel: SSID dan Join Client",
     ]);
   });

@@ -1,0 +1,84 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Web Server Availability (TCP/UDP)",
+    "description": "Reach a server over TCP and UDP, not just ICMP. Start the HTTP and DNS services, then prove a client can open TCP 80 and query UDP 53.",
+    "difficulty": 2,
+    "tags": ["tcp", "udp", "services"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "SRV1", "kind": "server", "cell": [1, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [0, 1] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "SRV1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.0.10 255.255.255.0"],
+    "SRV1": ["ip address 10.0.0.20 255.255.255.0"]
+  },
+  "objectives": [
+    {
+      "id": "http-on",
+      "title": "Start the web server",
+      "text": "SRV1 answers web requests only when its HTTP service is running.\nOn SRV1:\n\nservice http on\n\nThat opens TCP port 80 for probing clients.",
+      "check": {
+        "type": "state",
+        "device": "SRV1",
+        "path": "services.http",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "dns-on",
+      "title": "Start the DNS server",
+      "text": "DNS answers on both TCP and UDP port 53. On SRV1:\n\nservice dns on",
+      "check": {
+        "type": "state",
+        "device": "SRV1",
+        "path": "services.dns",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "tcp-reach",
+      "title": "Prove TCP 80 is reachable",
+      "text": "With HTTP running, a client can open a TCP session to SRV1:80.\nFrom PC1 this is graded as a real TCP SYN/ACK exchange.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1",
+        "proto": "tcp",
+        "port": 80
+      }
+    },
+    {
+      "id": "udp-reach",
+      "title": "Prove UDP 53 is reachable",
+      "text": "DNS queries ride UDP. The same reachability test, over UDP, must\nalso succeed once DNS is on.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1",
+        "proto": "udp",
+        "port": 53
+      }
+    }
+  ],
+  "hints": [
+    { "for": "http-on", "text": "Services are started with `service <name> on` on the server." },
+    { "for": "tcp-reach", "text": "A closed port stays silent; only a running service answers." }
+  ]
+}

@@ -1,18 +1,31 @@
 /**
- * A simulated server: a host like the PC (one Ethernet port, ARP, ICMP
- * echo answering) that additionally carries named services. Services are
- * configuration state, not traffic handlers: a lab turns one on with a
- * CLI line and checks it through the device's state, which keeps the
- * engine deterministic while making "the DNS server must be running" a
- * gradeable objective.
+ * A simulated server: a P5 transport-aware host like the PC (one Ethernet
+ * port, ARP, ICMP echo answering, plus TCP/UDP listeners waiting for
+ * probe frames).
+ *
+ * Services are configuration state and listeners are jobs: a lab turns
+ * one on with a CLI line and checks it through the device's state, which
+ * keeps the engine deterministic while making "the DNS server must be
+ * running" a gradeable objective.
  *
  * Divergence note (docs/divergences.md #20): there is no real HTTP/DNS
  * request modelling — a "running" service answers nothing; it is a
  * switchable flag learners set and labs verify.
  */
 import type { DeviceContext, DeviceModel, PortInfo } from "../device";
-import type { EthernetFrame, Ipv4Packet } from "../frame";
+import type {
+  EthernetFrame,
+  IcmpIpv4Packet,
+  Ipv4Packet,
+} from "../frame";
+import { SERVER_SERVICE_LISTENERS } from "../frame";
 import { ArpAgent } from "../net/arp";
+import {
+  TransportClient,
+  type TransportProto,
+  type TransportProbeHandle,
+  udpReplyTo,
+} from "../net/transport";
 import type { Ipv4, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
 import {
@@ -43,6 +56,15 @@ export interface ServerState {
   arp: { ip: Ipv4; mac: Mac }[];
   /** Every service with its running flag (all listed, not just running). */
   services: Record<ServiceName, boolean>;
+  /**
+   * Transport listeners (P5). `tcp`/`udp` are arrays of `port:service`
+   * strings (port first, so lexicographic order is numeric), one entry per
+   * started listener — an array because the lab path grammar indexes
+   * arrays, not objects. Empty until a service is started; `service http
+   * on` makes `listeners.tcp` contain `"80:http"`, and a lab can assert
+   * `listeners.tcp` contains `"80:http"`.
+   */
+  listeners: { tcp: string[]; udp: string[] };
 }
 
 interface SeqState {
@@ -88,6 +110,7 @@ export class Server implements DeviceModel {
 
   private ctx: DeviceContext | null = null;
   private arpAgent: ArpAgent | null = null;
+  private transport: TransportClient | null = null;
   private ip: Ipv4 | null = null;
   private mask: Ipv4 | null = null;
   private gateway: Ipv4 | null = null;
@@ -100,6 +123,11 @@ export class Server implements DeviceModel {
     http: false,
     dhcp: false,
   };
+  /** Started transport listeners, `port:service` strings (tcp/udp). */
+  private readonly listeners: { tcp: string[]; udp: string[] } = {
+    tcp: [],
+    udp: [],
+  };
 
   constructor(id: string) {
     this.id = id;
@@ -108,9 +136,28 @@ export class Server implements DeviceModel {
     this.nextIcmpId = (parseInt(tail, 16) || 1) & 0xffff;
   }
 
-  /** Turn one service on or off; unknown names are ignored. */
+  /**
+   * Turn one service on or off; unknown names are ignored. A running
+   * service is exactly a set of transport listeners (see
+   * `SERVER_SERVICE_LISTENERS`), so `http on` really answers TCP 80.
+   */
   setService(name: ServiceName, running: boolean): void {
     this.services[name] = running;
+    // Rebuild both tables from the full flag set: idempotent, and stale
+    // entries can never survive a stop/start cycle.
+    this.listeners.tcp = [];
+    this.listeners.udp = [];
+    const runningNames = (Object.keys(this.services) as ServiceName[]).filter(
+      (s) => this.services[s],
+    );
+    for (const svc of runningNames) {
+      for (const l of SERVER_SERVICE_LISTENERS[svc]) {
+        this.listeners[l.proto].push(`${l.port}:${svc}`);
+      }
+    }
+    for (const proto of ["tcp", "udp"] as const) {
+      this.listeners[proto].sort((a, b) => Number(a.split(":")[0]) - Number(b.split(":")[0]));
+    }
   }
 
   /** Whether `name` is a known service. */
@@ -129,6 +176,16 @@ export class Server implements DeviceModel {
 
   attach(ctx: DeviceContext): void {
     this.ctx = ctx;
+    this.transport = new TransportClient({
+      ctx,
+      port: SERVER_PORT,
+      mac: this.mac,
+      localIp: () => this.ip,
+      localMask: () => this.mask,
+      gateway: () => this.gateway,
+      arpLookup: (ip) => this.arpAgent?.lookup(ip) ?? null,
+      arpResolve: (port, ip) => this.arpAgent?.resolve(port, ip),
+    });
     this.arpAgent = new ArpAgent({
       now: () => ctx.now(),
       localMac: (ip) => (ip === this.ip ? this.mac : null),
@@ -154,6 +211,7 @@ export class Server implements DeviceModel {
           this.pending.delete(ip);
           for (const w of waiting) this.sendEchoFrame(w.job, w.seq, mac);
         }
+        this.transport?.onResolved(ip, mac);
       },
     });
   }
@@ -197,7 +255,82 @@ export class Server implements DeviceModel {
     if (p.proto === "icmp") {
       if (this.consumeReply(p.src, p.payload)) return;
       this.sendEchoReply(frame, p);
+      return;
     }
+    this.answerTransport(port, frame, p);
+    // Pass TCP/UDP replies into the transport client (same as a PC/laptop).
+    this.transport?.acceptReply(p);
+  }
+
+  /** Send one TCP/UDP probe toward `dst`:`port` (see `TransportClient`). */
+  probeTransport(
+    proto: "tcp" | "udp",
+    dst: Ipv4,
+    port: number,
+  ): TransportProbeHandle {
+    if (!this.transport) {
+      throw new Error(`Server ${this.id} is not attached to an engine`);
+    }
+    return this.transport.probe({ proto, dst, port });
+  }
+
+  /**
+   * Answer a TCP SYN / UDP datagram for a started listener: SYN+ACK for
+   * an open TCP port, the echoed datagram for an open UDP port, silence
+   * otherwise (a closed port drops silently).
+   */
+  private answerTransport(
+    port: PortId,
+    frame: EthernetFrame,
+    pkt: Extract<Ipv4Packet, { proto: "tcp" | "udp" }>,
+  ): void {
+    const ctx = this.ctx;
+    if (ctx === null || this.ip === null) return;
+    const payload = pkt.payload;
+    const open = this.listeners[pkt.proto].some(
+      (e) => Number(e.split(":")[0]) === payload.dstPort,
+    );
+    if (!open) return;
+    ctx.send(port, {
+      kind: "ethernet",
+      srcMac: this.mac,
+      dstMac: frame.srcMac,
+      vlan: null,
+      forwardCount: 0,
+      payload:
+        pkt.proto === "tcp"
+          ? {
+              kind: "ipv4",
+              src: this.ip,
+              dst: pkt.src,
+              ttl: DEFAULT_TTL,
+              proto: "tcp",
+              payload: {
+                kind: "tcp",
+                srcPort: pkt.payload.dstPort,
+                dstPort: pkt.payload.srcPort,
+                seq: 0,
+                syn: true,
+                ack: true,
+              },
+            }
+          : {
+              kind: "ipv4",
+              src: this.ip,
+              dst: pkt.src,
+              ttl: DEFAULT_TTL,
+              proto: "udp",
+              payload: udpReplyTo(pkt.payload, pkt.payload.dstPort),
+            },
+    });
+  }
+
+  /** The service name listening on `port` for `proto`, or "" when none. */
+  private serviceOn(port: number, proto: "tcp" | "udp"): string {
+    const entry = this.listeners[proto].find(
+      (e) => Number(e.split(":")[0]) === port,
+    );
+    return entry ? entry.split(":")[1] : "";
   }
 
   onLinkState(_port: PortId, _up: boolean): void {
@@ -219,6 +352,10 @@ export class Server implements DeviceModel {
       gateway: this.gateway,
       arp,
       services: { ...this.services },
+      listeners: {
+        tcp: [...this.listeners.tcp],
+        udp: [...this.listeners.udp],
+      },
     };
   }
 
@@ -284,7 +421,7 @@ export class Server implements DeviceModel {
     return false;
   }
 
-  private sendEchoReply(frame: EthernetFrame, req: Ipv4Packet): void {
+  private sendEchoReply(frame: EthernetFrame, req: IcmpIpv4Packet): void {
     const ctx = this.ctx;
     if (!ctx || this.ip === null) return;
     ctx.send(SERVER_PORT, {

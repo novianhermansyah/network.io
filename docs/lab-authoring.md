@@ -123,9 +123,19 @@ Every objective pins exactly one check. There are three kinds:
 
 Runs a real `ping` from the `from` device's CLI to the `to` device's
 current IP address and passes when the output contains
-`Success rate is 100 percent`. `proto` is optional and only `"icmp"` is
-accepted. v1 pins: the `to` device must be a PC; `from` must be a PC or
-router.
+`Success rate is 100 percent`. For transport reachability, set `proto`
+to `"tcp"` or `"udp"` and add `port` (1–65535); the check then runs a
+real probe and passes only when a reply comes back:
+
+```json
+{ "type": "connectivity", "from": "PC1", "to": "SRV1", "proto": "tcp", "port": 80 }
+```
+
+Pins: the `to` device must be a PC, laptop, or server; `from` must be a
+PC, laptop, server, or router (for `proto: "icmp"`). A transport check
+requires the target service to be running (e.g. `service http on` on the
+server) — a closed port stays silent and the check stays red. `icmp`
+must not carry a `port`.
 
 ### `config-match`
 
@@ -242,7 +252,7 @@ value fails with `op '...' requires a value` rather than guessing.
 ## Validation
 
 `parseLab` validates the *shape* of a document: schema id, field types,
-enums (`kind`, `rot`, `difficulty` 1–5, `proto` `"icmp"` only), unique
+enums (`kind`, `rot`, `difficulty` 1–5, `proto` `"icmp"|"tcp"|"udp"`, and `port` required for tcp/udp), unique
 device and objective ids, and referential integrity — link endpoints,
 `initialConfig` keys, `check.device`, connectivity `check.from` and
 `check.to`, and hint `for` must all name declared devices/objectives.

@@ -3,8 +3,13 @@ import type {
   DeviceModel,
   PortInfo,
 } from "../device";
-import type { DhcpMessage, EthernetFrame, IcmpEcho, Ipv4Packet } from "../frame";
+import type { DhcpMessage, EthernetFrame, IcmpEcho, Ipv4Packet, IcmpIpv4Packet } from "../frame";
 import { ArpAgent } from "../net/arp";
+import {
+  TransportClient,
+  type TransportProto,
+  type TransportProbeHandle,
+} from "../net/transport";
 import type { Ipv4, Mac, PortId } from "../types";
 import { deriveMac } from "../types";
 import {
@@ -100,6 +105,7 @@ export class Pc implements DeviceModel {
 
   private ctx: DeviceContext | null = null;
   private arpAgent: ArpAgent | null = null;
+  private transport: TransportClient | null = null;
   private ip: Ipv4 | null = null;
   private mask: Ipv4 | null = null;
   private gateway: Ipv4 | null = null;
@@ -160,6 +166,16 @@ export class Pc implements DeviceModel {
 
   attach(ctx: DeviceContext): void {
     this.ctx = ctx;
+    this.transport = new TransportClient({
+      ctx,
+      port: PC_PORT,
+      mac: this.mac,
+      localIp: () => this.ip,
+      localMask: () => this.mask,
+      gateway: () => this.gateway,
+      arpLookup: (ip) => this.arpAgent?.lookup(ip) ?? null,
+      arpResolve: (port, ip) => this.arpAgent?.resolve(port, ip),
+    });
     this.arpAgent = new ArpAgent({
       now: () => ctx.now(),
       localMac: (ip) => (ip === this.ip ? this.mac : null),
@@ -187,6 +203,7 @@ export class Pc implements DeviceModel {
           this.pending.delete(ip);
           for (const w of waiting) this.sendEchoFrame(w.job, w.seq, mac);
         }
+        this.transport?.onResolved(ip, mac);
       },
     });
   }
@@ -239,7 +256,23 @@ export class Pc implements DeviceModel {
     if (p.proto === "icmp") {
       if (this.consumeReply(p.src, p.payload)) return;
       this.sendEchoReply(frame, p);
+      return;
     }
+    // A PC listens on nothing: a tcp/udp packet is only interesting as
+    // the reply to one of our probes. Anything else is silently dropped.
+    this.transport?.acceptReply(p);
+  }
+
+  /** Send one TCP/UDP probe toward `dst`:`port` (see `TransportClient`). */
+  probeTransport(
+    proto: TransportProto,
+    dst: Ipv4,
+    port: number,
+  ): TransportProbeHandle {
+    if (!this.transport) {
+      throw new Error(`Pc ${this.id} is not attached to an engine`);
+    }
+    return this.transport.probe({ proto, dst, port });
   }
 
   onLinkState(_port: PortId, _up: boolean): void {
@@ -371,7 +404,7 @@ export class Pc implements DeviceModel {
   }
 
   /** Answer an ICMP echo request destined to us (roles and MACs swapped). */
-  private sendEchoReply(frame: EthernetFrame, req: Ipv4Packet): void {
+  private sendEchoReply(frame: EthernetFrame, req: IcmpIpv4Packet): void {
     const ctx = this.ctx;
     if (!ctx || this.ip === null) return;
     ctx.send(PC_PORT, {
