@@ -1,0 +1,131 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Routing Dinamis dengan OSPF",
+    "description": "Dua router, dua LAN, tanpa static route: biarkan OSPF menemukan jaringan jauh dan memasangnya otomatis.",
+    "difficulty": 3,
+    "tags": ["ospf", "dynamic-routing"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "R1", "kind": "router", "cell": [1, 0] },
+      { "id": "R2", "kind": "router", "cell": [2, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "R2", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.1.10 255.255.255.0", "ip default-gateway 10.0.1.1"],
+    "PC2": ["ip address 10.0.2.10 255.255.255.0", "ip default-gateway 10.0.2.1"],
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.12.1 255.255.255.0",
+      "exit",
+      "end"
+    ],
+    "R2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.12.2 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.2.1 255.255.255.0",
+      "exit",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "r1-ospf-process",
+      "title": "Jalankan OSPF di R1",
+      "text": "Semua sudah diberi alamat, tapi router hanya tahu subnet yang\nterhubung langsung — tidak ada static route, jadi kedua LAN belum bisa\nsaling bicara.\n\nDi R1, jalankan proses OSPF dan tentukan jaringan yang diumumkan:\n\nenable\nconfigure terminal\nrouter ospf 1\nnetwork 10.0.1.0/24 area 0\nnetwork 10.0.12.0/24 area 0\nend",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "ospf.enabled",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "r2-ospf-process",
+      "title": "Jalankan OSPF di R2",
+      "text": "Lakukan hal yang sama di R2 — LAN-nya sendiri plus link bersama:\n\nenable\nconfigure terminal\nrouter ospf 1\nnetwork 10.0.2.0/24 area 0\nnetwork 10.0.12.0/24 area 0\nend\n\nKedua router harus mengumumkan link 10.0.12.0/24, karena di situlah\nhello mereka bertemu.",
+      "check": {
+        "type": "state",
+        "device": "R2",
+        "path": "ospf.enabled",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "r1-neighbor",
+      "title": "Pastikan adjacency terbentuk",
+      "text": "OSPF membentuk relasi neighbor lewat link bersama. Di R1:\n\nshow ip ospf neighbor\n\nAlamat R2 (10.0.12.2) harus tercatat dalam state FULL.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "ospf.neighbors",
+        "op": "contains",
+        "value": { "address": "10.0.12.2", "state": "full" }
+      }
+    },
+    {
+      "id": "learned-route",
+      "title": "Periksa route yang dipelajari",
+      "text": "Setelah adjacency naik, R1 mempelajari LAN milik R2 tanpa siapa pun\nmengetik static route. Lihat tabel routing:\n\nshow ip route\n\n10.0.2.0/24 sekarang harus muncul sebagai route O, hasil belajar OSPF.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "ospf.learnedPrefixes",
+        "op": "contains",
+        "value": "10.0.2.0/24"
+      }
+    },
+    {
+      "id": "end-to-end",
+      "title": "Ping melintasi cloud OSPF",
+      "text": "Dengan kedua router bertukar route, host di ujung harus saling\nmenjangkau. Dari PC1:\n\nping 10.0.2.10\n\nTidak ada static route yang pernah dikonfigurasi — OSPF yang bekerja.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "PC2"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "r1-ospf-process",
+      "text": "router ospf <pid> menyalakan proses; setiap baris network menambahkan subnet ke area 0. pid bersifat lokal — kedua router boleh memakai 1."
+    },
+    {
+      "for": "r1-neighbor",
+      "text": "Hello dikirim setiap 500 ms virtual. Kalau neighbor tidak muncul, pastikan kedua router mengumumkan link bersama 10.0.12.0/24."
+    },
+    {
+      "for": "learned-route",
+      "text": "learnedPrefixes berisi prefix yang dipasang dari hello. Route connected atau static untuk prefix yang sama akan menang, jadi jangan tambahkan static di sini."
+    }
+  ]
+}

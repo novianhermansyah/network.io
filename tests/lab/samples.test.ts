@@ -18,6 +18,10 @@ import vlanBasicsJson from "../../content/en/labs/vlan-basics.json";
 import vlanTrunkingJson from "../../content/en/labs/vlan-trunking.json";
 import hostAddressingJson from "../../content/en/labs/host-addressing.json";
 import firewallJson from "../../content/en/labs/firewall-protected-server.json";
+import dhcpJson from "../../content/en/labs/dhcp-addressing.json";
+import ospfJson from "../../content/en/labs/ospf-single-area.json";
+import stpJson from "../../content/en/labs/stp-loop-prevention.json";
+import wirelessJson from "../../content/en/labs/wireless-access.json";
 
 /** The ok variant of a response; throws with the host error otherwise. */
 function ok(res: WorkerResponse): Extract<WorkerResponse, { ok: true }> {
@@ -52,9 +56,17 @@ function bootAllRed(doc: LabDoc): { host: SimHost; runner: LabRunner } {
   return { host, runner };
 }
 
-/** Apply a solution script and return the fresh verdicts. */
+/**
+ * Apply a solution script and return the fresh verdicts.
+ *
+ * After the learner's commands, advance virtual time — the same thing the
+ * app's 250 ms auto-advance driver does while a learner works — so
+ * frame-based protocols (DHCP's four messages, OSPF hellos, a wireless
+ * join) have run before grading.
+ */
 function solve(host: SimHost, runner: LabRunner, solution: Solution) {
   for (const [deviceId, line] of solution) cli(host, deviceId, line);
+  ok(host.handle({ id: 0, type: "advance", ms: 5000 }));
   return runner.refresh(host);
 }
 
@@ -68,9 +80,13 @@ describe("sample labs", () => {
       vlanTrunkingJson,
       hostAddressingJson,
       firewallJson,
+      dhcpJson,
+      ospfJson,
+      stpJson,
+      wirelessJson,
     ].map((json) => parseLab(json));
-    // SAMPLE_LABS parses each at module load and holds exactly these six.
-    expect(SAMPLE_LABS).toHaveLength(6);
+    // SAMPLE_LABS parses each at module load and holds exactly these ten.
+    expect(SAMPLE_LABS).toHaveLength(10);
     for (const doc of docs) expect(SAMPLE_LABS).toContainEqual(doc);
 
     // Pinned starter content: the success-criterion lab (Task 7's topology).
@@ -263,6 +279,64 @@ describe("sample labs", () => {
       ["r1-static-route", true],
       ["r2-static-route", true],
     ]);
+  });
+
+  it("dhcp lab solves under its reference script", () => {
+    const { host, runner } = bootAllRed(byTitle("Automatic Addressing with DHCP"));
+    const results = solve(host, runner, [
+      ["R1", "enable"],
+      ["R1", "configure terminal"],
+      ["R1", "ip dhcp pool LAN"],
+      ["R1", "network 10.0.10.0 255.255.255.0"],
+      ["R1", "default-router 10.0.10.1"],
+      ["R1", "end"],
+      ["PC1", "ip address dhcp"],
+      ["PC2", "ip address dhcp"],
+    ]);
+    expect(results.every((r) => r.result.pass)).toBe(true);
+  });
+
+  it("ospf lab solves under its reference script", () => {
+    const { host, runner } = bootAllRed(byTitle("Dynamic Routing with OSPF"));
+    const results = solve(host, runner, [
+      ["R1", "enable"],
+      ["R1", "configure terminal"],
+      ["R1", "router ospf 1"],
+      ["R1", "network 10.0.1.0/24 area 0"],
+      ["R1", "network 10.0.12.0/24 area 0"],
+      ["R1", "end"],
+      ["R2", "enable"],
+      ["R2", "configure terminal"],
+      ["R2", "router ospf 1"],
+      ["R2", "network 10.0.2.0/24 area 0"],
+      ["R2", "network 10.0.12.0/24 area 0"],
+      ["R2", "end"],
+    ]);
+    expect(results.every((r) => r.result.pass)).toBe(true);
+  });
+
+  it("stp lab solves under its reference script", () => {
+    const { host, runner } = bootAllRed(byTitle("Spanning Tree and Loop Prevention"));
+    const results = solve(host, runner, [
+      ["PC-A", "ip address 10.0.0.1 255.255.255.0"],
+      ["PC-B", "ip address 10.0.0.2 255.255.255.0"],
+    ]);
+    expect(results.map((r) => [r.id, r.result.pass])).toEqual([
+      ["pc-a-address", true],
+      ["pc-b-address", true],
+      ["hosts-reach", true],
+    ]);
+  });
+
+  it("wireless lab solves under its reference script", () => {
+    const { host, runner } = bootAllRed(byTitle("Wireless Access: SSID and Client Join"));
+    const results = solve(host, runner, [
+      ["AP1", "ssid office"],
+      ["AP1", "radio on"],
+      ["LT1", "wireless join office"],
+      ["LT1", "ip address 10.0.50.20 255.255.255.0"],
+    ]);
+    expect(results.every((r) => r.result.pass)).toBe(true);
   });
 
   it("firewall lab boots red and solves under its reference script", () => {

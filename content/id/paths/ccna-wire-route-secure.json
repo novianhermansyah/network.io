@@ -101,6 +101,101 @@
       ]
     },
     {
+      "id": "ip-services-dynamic-addressing",
+      "title": "Layanan IP: DHCP",
+      "lessons": [
+        {
+          "id": "dhcp-address-allocation",
+          "type": "text",
+          "title": "Konfigurasi host dinamis",
+          "body": "## Biarkan jaringan membagikan alamat\n\nAlamat statis itu presisi tapi berulang. Di kantor nyata, server DHCP menyewakan alamat, subnet mask, dan default gateway ke setiap client melalui empat pesan: DISCOVER, OFFER, REQUEST, ACK. Client bisa memulai tanpa alamat; dua pesan pertama adalah broadcast Ethernet.\n\nPool mengikat rentang alamat ke subnet dan opsi router. Alokasi harus mengecualikan alamat milik router dan setiap lease aktif: dua client tak boleh menerima host yang sama. Lease berbatas waktu, jadi alamat yang kedaluwarsa bisa kembali ke pool.\n\nKamu akan mengonfigurasi `ip dhcp pool`, `network`, dan `default-router` di router, lalu meminta dua PC menjalankan `ip address dhcp`. Gunakan `show dhcp binding` untuk melihat lease server dan `show ip` pada tiap PC untuk melihat hasilnya."
+        },
+        {
+          "id": "lab-dhcp-addressing",
+          "type": "lab",
+          "title": "Praktik: pengalamatan otomatis dengan DHCP",
+          "lab": "dhcp-addressing",
+          "body": "Buat pool DHCP di R1, sewakan alamat ke dua PC, dan pastikan tiap client mendapat alamat unik serta gateway yang benar."
+        }
+      ]
+    },
+    {
+      "id": "ip-connectivity-dynamic-routing",
+      "title": "Routing Dinamis: OSPF",
+      "lessons": [
+        {
+          "id": "ospf-neighbors-and-routes",
+          "type": "text",
+          "title": "Router belajar dari router lain",
+          "body": "## Ganti rute tulis-tangan dengan protokol bersama\n\nStatic route sederhana, tapi setiap perubahan topologi berarti mengedit tiap router manual — dan mengingat jalur baliknya. OSPF adalah protokol routing link-state: router menemukan neighbor lewat hello, mengumumkan jaringan yang diketahuinya, dan memasang route yang dipelajari dari router tetangga.\n\nDalam OSPF single-area simulator ini, `router ospf <pid>` menyalakan proses dan `network <prefix> area 0` memilih subnet yang diumumkan. Kedua ujung link bersama harus ikut area yang sama. Periksa `show ip ospf neighbor` untuk adjacency FULL, lalu `show ip route` untuk route hasil belajar OSPF.\n\nIni model edukasi hello dan pembelajaran route, bukan pertukaran database OSPF atau kalkulasi SPF lengkap pada router produksi — lihat catatan divergensi simulator."
+        },
+        {
+          "id": "lab-ospf-single-area",
+          "type": "lab",
+          "title": "Praktik: pelajari route dengan OSPF",
+          "lab": "ospf-single-area",
+          "body": "Aktifkan OSPF area 0 pada kedua router, pastikan neighbor menjadi FULL, lalu ping antar-LAN tanpa menambah static route."
+        }
+      ]
+    },
+    {
+      "id": "network-access-loop-prevention",
+      "title": "Akses Jaringan: Spanning Tree",
+      "lessons": [
+        {
+          "id": "stp-why-block-a-link",
+          "type": "text",
+          "title": "Link redundan butuh pohon bebas loop",
+          "body": "## Pertahankan redundansi tanpa mempertahankan loop\n\nLink switch redundan meningkatkan ketahanan, tetapi loop Layer 2 membuat broadcast berputar tanpa henti dan berkembang menjadi badai trafik. Spanning Tree Protocol memilih satu root bridge, memberi tiap switch jalur terbaik ke root, lalu memblokir port redundan agar topologi forwarding berbentuk pohon.\n\nSimulator memodelkan dasar 802.1D secara deterministik: pemilihan bridge-id, role root/designated/blocking, dan konvergensi berbasis event. Timer listening/learning dan BPDU state machine lengkap tidak dimodelkan. `show spanning-tree` menampilkan root dan role tiap port.\n\nPort blocking bukan port rusak: port itu sengaja dikeluarkan dari forwarding data, tetapi tetap ikut pertukaran BPDU. Di lab segitiga, amati port yang diblokir dan pastikan host tetap memiliki jalur."
+        },
+        {
+          "id": "lab-stp-loop-prevention",
+          "type": "lab",
+          "title": "Praktik: cegah loop switch",
+          "lab": "stp-loop-prevention",
+          "body": "Periksa pemilihan root dan satu port blocking dalam segitiga tiga switch, alamatkan host, lalu verifikasi spanning tree tetap menjaga konektivitas."
+        }
+      ]
+    },
+    {
+      "id": "wireless-access-fundamentals",
+      "title": "Akses Jaringan: Nirkabel",
+      "lessons": [
+        {
+          "id": "ssid-and-association",
+          "type": "text",
+          "title": "Dari SSID ke LAN kabel",
+          "body": "## Access point menjembatani dua jenis akses\n\nClient nirkabel bergabung ke SSID bernama; AP mengasosiasikan client lalu menjembatani trafiknya ke LAN kabel. WLAN produksi melibatkan autentikasi, enkripsi, pemilihan kanal, dan frame manajemen 802.11. Simulator ini sengaja memodelkan bagian inti saja: status SSID/radio AP, permintaan join eksplisit dari laptop, dan bridge bergate asosiasi antara `Radio0` dan uplink kabel.\n\nUrutan penting: atur SSID dan nyalakan radio sebelum laptop menjalankan `wireless join <ssid>`. AP hanya meneruskan frame dari laptop yang terasosiasi. Setelah itu laptop bisa memakai alamat IP biasa dan ping host kabel, sehingga jalur nirkabel-ke-Ethernet terlihat dan bisa dites."
+        },
+        {
+          "id": "lab-wireless-access",
+          "type": "lab",
+          "title": "Praktik: sambungkan laptop lewat Wi-Fi",
+          "lab": "wireless-access",
+          "body": "Atur SSID dan radio AP1, join LT1, alamatkan laptop, lalu ping PC yang terhubung ke switch kabel."
+        }
+      ]
+    },
+    {
+      "id": "security-firewall-practice",
+      "title": "Dasar Keamanan: Stateful ACL",
+      "lessons": [
+        {
+          "id": "stateful-acl-filtering",
+          "type": "text",
+          "title": "Izinkan yang dimaksud, tolak sisanya",
+          "body": "## Kebijakan firewall adalah batas yang bisa diuji\n\nExtended access list mengevaluasi aturan berurutan berdasarkan protokol, sumber, dan tujuan. Kecocokan pertama menang; jika tak ada yang cocok, aturan implisitnya adalah deny. Mengikat ACL ke arah interface itu penting: `in` menyaring frame saat masuk, sedangkan `out` menyaringnya saat keluar.\n\nFirewall ini juga melacak tuple flow yang diizinkan agar trafik balasan yang cocok dapat lewat tanpa aturan allow lebar kedua. State-nya menampilkan counter permit/deny tiap ACL dan flow table, sehingga kebijakan bisa diperiksa oleh lab. Model paket simulator tidak punya port TCP/UDP, jadi PAT/NAT overload atau aturan per-port tidak bisa dimodelkan.\n\nMulai dengan aturan least-privilege, bind di batas yang tepat, lalu buktikan kasus yang diizinkan dan ditolak. Selalu periksa counter setelah trafik melewati perangkat."
+        },
+        {
+          "id": "lab-firewall-protected-server",
+          "type": "lab",
+          "title": "Praktik: lindungi server dengan firewall",
+          "lab": "firewall-protected-server",
+          "body": "Buat extended ACL yang mengizinkan ICMP dari LAN, bind inbound pada interface LAN, jangkau server, dan pastikan counter firewall mencatat trafik."
+        }
+      ]
+    },
+    {
       "id": "security-fundamentals",
       "title": "Dasar-Dasar Keamanan",
       "lessons": [
@@ -138,7 +233,7 @@
           "id": "final-lab-recheck",
           "type": "text",
           "title": "Uji penuh jalur secara menyeluruh",
-          "body": "## Satu putaran lagi menelusuri semuanya\n\nAnda baru saja menyelesaikan setiap lab praktis di jalur ini: dasar VLAN, trunking, pengalamatan host, rute statis, dan router-on-a-stick. Pelajaran terakhir ini adalah checklist singkat untuk dijalankan ulang terhadap topologi mana pun yang Anda buka:\n\n- Port access berada di VLAN-nya sendiri, dan `show vlan` mengonfirmasinya.\n- Port trunk berada di mode trunk dengan daftar `allowed` eksplisit, bukan all.\n- Setiap host punya alamat di subnet-nya sendiri dan default gateway yang menunjuk ke interface router di subnet tersebut.\n- Setiap router punya rute yang dibutuhkan — directly connected atau statis — di kedua arah.\n- Sebuah `ping` dari host jauh ke host dekat berhasil, dan balasannya juga berhasil.\n\nJika kelima kotak itu tercentang, putaran yang baru saja Anda telusuri — kabel, segmentasi, alamat, rute, verifikasi — adalah putaran inti rekayasa jaringan, dan lab di jalur ini adalah buktinya bahwa Anda bisa mengemudikannya secara manual."
+          "body": "## Satu putaran lagi menelusuri semuanya\n\nAnda sudah menyelesaikan rangkaian lab praktis di jalur ini: dasar VLAN dan trunking, pengalamatan host, rute statis, router-on-a-stick, DHCP, OSPF, spanning tree, akses nirkabel, dan ACL firewall. Pelajaran terakhir ini adalah checklist singkat untuk dijalankan ulang pada topologi mana pun yang Anda buka:\n\n- Port access berada di VLAN-nya sendiri, dan `show vlan` mengonfirmasinya.\n- Port trunk berada di mode trunk dengan daftar `allowed` eksplisit, bukan all.\n- Setiap host punya alamat di subnet-nya sendiri dan default gateway yang menunjuk ke interface router di subnet tersebut.\n- Setiap router punya rute yang dibutuhkan — directly connected atau statis — di kedua arah.\n- Sebuah `ping` dari host jauh ke host dekat berhasil, dan balasannya juga berhasil.\n\nJika kelima kotak itu tercentang, putaran yang baru saja Anda telusuri — kabel, segmentasi, alamat, rute, verifikasi — adalah putaran inti rekayasa jaringan, dan lab di jalur ini adalah buktinya bahwa Anda bisa mengemudikannya secara manual."
         }
       ]
     }

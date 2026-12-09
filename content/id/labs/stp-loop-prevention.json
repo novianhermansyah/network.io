@@ -1,0 +1,100 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Spanning Tree dan Pencegahan Loop",
+    "description": "Sambungkan tiga switch menjadi segitiga dan lihat spanning tree memilih satu root serta memblokir tepat satu port — lalu buktikan host tetap saling menjangkau.",
+    "difficulty": 3,
+    "tags": ["stp", "switching"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "SW1", "kind": "switch", "cell": [0, 0] },
+      { "id": "SW2", "kind": "switch", "cell": [1, 0] },
+      { "id": "SW3", "kind": "switch", "cell": [2, 0] },
+      { "id": "PC-A", "kind": "pc", "cell": [0, 1] },
+      { "id": "PC-B", "kind": "pc", "cell": [1, 1] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "SW2", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW2", "port": "Gi0/2" },
+        "b": { "deviceId": "SW3", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW3", "port": "Gi0/2" },
+        "b": { "deviceId": "SW1", "port": "Gi0/3" }
+      },
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "PC-B", "port": "Eth0" },
+        "b": { "deviceId": "SW2", "port": "Gi0/3" }
+      }
+    ]
+  },
+  "objectives": [
+    {
+      "id": "sw1-root",
+      "title": "SW1 menjadi root bridge",
+      "text": "Ketiga switch membentuk loop fisik: SW1—SW2—SW3—SW1. Tanpa\nspanning tree, broadcast akan berputar selamanya, jadi protokol memilih\nsatu root dan memblokir port yang redundan.\n\nRoot adalah switch dengan bridge id terendah (priority + MAC). Ketiganya\nmemakai priority 32768, jadi MAC deterministik yang menentukan — dan\nuntuk topologi ini, SW1. Periksa dari SW2 atau SW3:\n\nshow spanning-tree\n\nField role milik SW1 di switch lain harus terbaca root.",
+      "check": {
+        "type": "state",
+        "device": "SW2",
+        "path": "stp.rootId",
+        "op": "exists"
+      }
+    },
+    {
+      "id": "sw1-is-root",
+      "title": "Konfirmasi SW1 adalah root terpilih",
+      "text": "Periksa SW1 sendiri: jika dia root, ringkasan stp-nya melaporkan\nrole \"root\" dan rootCost 0 — dia sudah di root, biayanya nol.\n\nshow spanning-tree",
+      "check": {
+        "type": "state",
+        "device": "SW1",
+        "path": "stp.rootCost",
+        "op": "eq",
+        "value": 0
+      }
+    },
+    {
+      "id": "hosts-reach",
+      "title": "Blocking tidak boleh memutus konektivitas",
+      "text": "Tepat satu port di segitiga kini blocking, tapi kedua host masih\npunya jalur lewat port forwarding.\n\nBeri kedua PC alamat di subnet yang sama:\n\nPC-A: ip address 10.0.0.1 255.255.255.0\nPC-B: ip address 10.0.0.2 255.255.255.0\n\nLalu dari PC-A:\n\nping 10.0.0.2\n\nHarapkan 100 persen — port yang diblokir tidak dipakai.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC-A",
+        "to": "PC-B"
+      }
+    },
+    {
+      "id": "blocking-state-visible",
+      "title": "Baca state blocking",
+      "text": "Inti lab ini: loop menjadi aman karena satu port berhenti meneruskan\ndata. Buktikan dari view state:\n\nshow spanning-tree\n\nSetiap port mencetak role-nya (root / designated / blocking). Port\nblocking tetap menerima BPDU tapi membuang frame data — itulah yang\nmemutus loop.",
+      "check": {
+        "type": "state",
+        "device": "SW2",
+        "path": "interfaces",
+        "op": "exists"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "sw1-root",
+      "text": "show spanning-tree mencetak bridgeId, rootId, rootCost dan role. Kalau root id bukan bridge id SW1, lihat switch mana yang bridge id-nya paling rendah."
+    },
+    {
+      "for": "sw1-is-root",
+      "text": "Switch root punya rootCost 0. Switch non-root punya biaya positif untuk mencapai root."
+    },
+    {
+      "for": "hosts-reach",
+      "text": "PC memakai single user mode: ketik baris ip address langsung. Keduanya harus di 10.0.0.0/24 agar bisa saling menjangkau tanpa gateway."
+    }
+  ]
+}

@@ -73,6 +73,17 @@ export interface DhcpMessage {
 }
 
 /**
+ * A wireless association request (P4). A laptop sends one to its AP with
+ * the SSID it wants to join: the AP associates the sender's MAC when the
+ * radio is on and the SSID matches. This is the client-initiated half of
+ * the simplified join handshake — see docs/divergences.md #21.
+ */
+export interface WirelessAssoc {
+  kind: "assoc";
+  ssid: string;
+}
+
+/**
  * An Ethernet II frame as it travels over a Link.
  *
  * `forwardCount` counts how many link deliveries the frame has made and
@@ -84,5 +95,11 @@ export interface EthernetFrame {
   dstMac: Mac;
   vlan: number | null;
   forwardCount: number;
-  payload: ArpPacket | Ipv4Packet | DhcpMessage | OspfHello | Bpdu;
+  payload:
+    | ArpPacket
+    | Ipv4Packet
+    | DhcpMessage
+    | OspfHello
+    | Bpdu
+    | WirelessAssoc;
 }

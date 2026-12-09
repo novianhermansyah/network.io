@@ -1,0 +1,108 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Wireless Access: SSID and Client Join",
+    "description": "Configure an access point, join a laptop to its SSID, and prove the wireless client reaches the wired LAN.",
+    "difficulty": 3,
+    "tags": ["wireless", "ap"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "LT1", "kind": "laptop", "cell": [0, 0] },
+      { "id": "AP1", "kind": "ap", "cell": [1, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [2, 0] },
+      { "id": "PC1", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "LT1", "port": "Radio0" },
+        "b": { "deviceId": "AP1", "port": "Radio0" }
+      },
+      {
+        "a": { "deviceId": "AP1", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "PC1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.50.10 255.255.255.0"]
+  },
+  "objectives": [
+    {
+      "id": "ap-ssid",
+      "title": "Name the wireless network",
+      "text": "AP1's radio is off and it has no SSID, so nothing can join it yet.\nOn AP1:\n\nssid office\n\nThat names the wireless network clients must ask for.",
+      "check": {
+        "type": "state",
+        "device": "AP1",
+        "path": "ssid",
+        "op": "eq",
+        "value": "office"
+      }
+    },
+    {
+      "id": "ap-radio",
+      "title": "Turn the radio on",
+      "text": "An AP with a name but a silent radio is invisible. Enable it:\n\nradio on\n\nTurning the radio off later would drop every associated client.",
+      "check": {
+        "type": "state",
+        "device": "AP1",
+        "path": "enabled",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "laptop-join",
+      "title": "Join the laptop to the SSID",
+      "text": "LT1 is a wireless client — it has a Radio0 port and no cable. Make\nit ask to join the network by name:\n\nwireless join office\n\nThe AP checks that its radio is on and the SSID matches, then associates\nLT1. Confirm on the AP:\n\nshow wireless\n\nAt least one client must be listed.",
+      "check": {
+        "type": "state",
+        "device": "AP1",
+        "path": "clientCount",
+        "op": "gte",
+        "value": 1
+      }
+    },
+    {
+      "id": "laptop-address",
+      "title": "Address the laptop",
+      "text": "Now that LT1 is on the wireless LAN, give it an address in the same\nsubnet as PC1:\n\nip address 10.0.50.20 255.255.255.0\n\nNo gateway is needed: PC1 and LT1 are in the same subnet, bridged by\nthe AP and the switch.",
+      "check": {
+        "type": "state",
+        "device": "LT1",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.50.20"
+      }
+    },
+    {
+      "id": "wireless-to-wired",
+      "title": "Prove wireless reaches the wire",
+      "text": "The AP bridges its radio to its wired uplink, and the switch passes\ntraffic to PC1. From LT1:\n\nping 10.0.50.10\n\nA 100 percent reply means the whole wireless-to-wired path works.",
+      "check": {
+        "type": "connectivity",
+        "from": "LT1",
+        "to": "PC1"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "ap-ssid",
+      "text": "The AP CLI is single user mode: type ssid office directly."
+    },
+    {
+      "for": "laptop-join",
+      "text": "Order matters: set the SSID and turn the radio on BEFORE the laptop asks to join, or the AP ignores the request."
+    },
+    {
+      "for": "wireless-to-wired",
+      "text": "If the ping fails, run show wireless on AP1: an empty client list means the join never landed."
+    }
+  ]
+}

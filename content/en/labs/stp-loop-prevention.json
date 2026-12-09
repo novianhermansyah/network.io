@@ -1,0 +1,90 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Spanning Tree and Loop Prevention",
+    "description": "Cable three switches into a triangle and watch spanning tree elect one root and block exactly one port — then prove the hosts still reach each other.",
+    "difficulty": 3,
+    "tags": ["stp", "switching"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "SW1", "kind": "switch", "cell": [0, 0] },
+      { "id": "SW2", "kind": "switch", "cell": [1, 0] },
+      { "id": "SW3", "kind": "switch", "cell": [2, 0] },
+      { "id": "PC-A", "kind": "pc", "cell": [0, 1] },
+      { "id": "PC-B", "kind": "pc", "cell": [1, 1] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "SW2", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW2", "port": "Gi0/2" },
+        "b": { "deviceId": "SW3", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW3", "port": "Gi0/2" },
+        "b": { "deviceId": "SW1", "port": "Gi0/3" }
+      },
+      {
+        "a": { "deviceId": "PC-A", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "PC-B", "port": "Eth0" },
+        "b": { "deviceId": "SW2", "port": "Gi0/3" }
+      }
+    ]
+  },
+  "objectives": [
+    {
+      "id": "pc-a-address",
+      "title": "Address PC-A",
+      "text": "The switch triangle has already converged: spanning tree elected SW2\nas root and blocked SW3 Gi0/2. First give PC-A an address on the same\nLAN as PC-B:\n\nOn PC-A:\n\nip address 10.0.0.1 255.255.255.0",
+      "check": {
+        "type": "state",
+        "device": "PC-A",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.0.1"
+      }
+    },
+    {
+      "id": "pc-b-address",
+      "title": "Address PC-B",
+      "text": "Give PC-B the other address in the same /24:\n\nOn PC-B:\n\nip address 10.0.0.2 255.255.255.0\n\nThen use show spanning-tree on the switches to inspect the election and\nthe single blocking port.",
+      "check": {
+        "type": "state",
+        "device": "PC-B",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.0.2"
+      }
+    },
+    {
+      "id": "hosts-reach",
+      "title": "Blocking must not break connectivity",
+      "text": "Although one port in the triangle is blocking, the two hosts still\nhave a forwarding path. From PC-A:\n\nping 10.0.0.2\n\nExpect 100 percent — the blocked port is simply not used.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC-A",
+        "to": "PC-B"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "pc-a-address",
+      "text": "The topology is pre-cabled and STP converges at lab boot. SW2 has the lowest deterministic bridge id in this triangle."
+    },
+    {
+      "for": "pc-b-address",
+      "text": "Use a different host address in the same subnet: 10.0.0.2/24."
+    },
+    {
+      "for": "hosts-reach",
+      "text": "PCs use a single user mode CLI: enter the ip address lines directly, no enable needed."
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Dynamic Routing with OSPF",
+    "description": "Two routers, two LANs, no static routes: let OSPF discover the far network and install it automatically.",
+    "difficulty": 3,
+    "tags": ["ospf", "dynamic-routing"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "R1", "kind": "router", "cell": [1, 0] },
+      { "id": "R2", "kind": "router", "cell": [2, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R1", "port": "Gi0/1" },
+        "b": { "deviceId": "R2", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "R2", "port": "Gi0/1" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.1.10 255.255.255.0", "ip default-gateway 10.0.1.1"],
+    "PC2": ["ip address 10.0.2.10 255.255.255.0", "ip default-gateway 10.0.2.1"],
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.1.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.12.1 255.255.255.0",
+      "exit",
+      "end"
+    ],
+    "R2": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.12.2 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 10.0.2.1 255.255.255.0",
+      "exit",
+      "end"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "r1-ospf-process",
+      "title": "Start OSPF on R1",
+      "text": "Everything is addressed, but the routers know only their directly\nconnected subnets — no static routes exist, so the two LANs cannot\ntalk.\n\nOn R1, start the OSPF process and tell it which networks to advertise:\n\nenable\nconfigure terminal\nrouter ospf 1\nnetwork 10.0.1.0/24 area 0\nnetwork 10.0.12.0/24 area 0\nend",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "ospf.enabled",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "r2-ospf-process",
+      "title": "Start OSPF on R2",
+      "text": "Do the same on R2 — its own LAN plus the shared link:\n\nenable\nconfigure terminal\nrouter ospf 1\nnetwork 10.0.2.0/24 area 0\nnetwork 10.0.12.0/24 area 0\nend\n\nBoth routers must advertise the shared 10.0.12.0/24 link, because that\nis how their hellos meet.",
+      "check": {
+        "type": "state",
+        "device": "R2",
+        "path": "ospf.enabled",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "r1-neighbor",
+      "title": "Confirm the adjacency",
+      "text": "OSPF forms a neighbor relationship over the shared link. On R1:\n\nshow ip ospf neighbor\n\nR2's address (10.0.12.2) must be listed in state FULL.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "ospf.neighbors",
+        "op": "contains",
+        "value": { "address": "10.0.12.2", "state": "full" }
+      }
+    },
+    {
+      "id": "learned-route",
+      "title": "Check the learned route",
+      "text": "Once the adjacency is up, R1 learns R2's LAN without anyone typing a\nstatic route. Look at the routing table:\n\nshow ip route\n\n10.0.2.0/24 must now appear as an O route, learned through OSPF.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "ospf.learnedPrefixes",
+        "op": "contains",
+        "value": "10.0.2.0/24"
+      }
+    },
+    {
+      "id": "end-to-end",
+      "title": "Ping across the OSPF cloud",
+      "text": "With both routers exchanging routes, the far hosts must reach each\nother. From PC1:\n\nping 10.0.2.10\n\nNo static route was ever configured — OSPF did the work.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "PC2"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "r1-ospf-process",
+      "text": "router ospf <pid> turns the process on; each network line adds a subnet to area 0. The pid is local — both routers can use 1."
+    },
+    {
+      "for": "r1-neighbor",
+      "text": "Hellos travel every 500 virtual ms. If the neighbor is missing, both routers must advertise the shared link 10.0.12.0/24."
+    },
+    {
+      "for": "learned-route",
+      "text": "learnedPrefixes lists prefixes installed from hellos. A connected or static route for the same prefix would win, so do not add statics here."
+    }
+  ]
+}

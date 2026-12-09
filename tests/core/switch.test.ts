@@ -331,8 +331,17 @@ describe("Switch", () => {
     // drain() must return (not throw on MAX_EVENTS_PER_DRAIN).
     engine.drain();
 
-    // The hop limit log entry must be present.
-    expect(engine.getLogs().some((l) => l.includes("hop limit"))).toBe(true);
+    // Spanning tree breaks the loop at its source: one of the two parallel
+    // links ends up on a blocking port, so no frame circles far enough to
+    // hit the hop bound. (The hop limit remains the fallback for a loop
+    // spanning tree has not converged on yet — see link.ts.)
+    const blocked = [sw1, sw2].some((sw) =>
+      (sw.getState() as { interfaces: { stpRole: string }[] }).interfaces.some(
+        (i) => i.stpRole === "blocking",
+      ),
+    );
+    expect(blocked).toBe(true);
+    expect(engine.getLogs().some((l) => l.includes("hop limit"))).toBe(false);
 
     // Total frames delivered is finite and small.
     const total = pc1.frames.length + pc2.frames.length;

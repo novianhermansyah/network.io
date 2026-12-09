@@ -91,6 +91,22 @@ export class Laptop implements DeviceModel {
     this.gateway = ip;
   }
 
+  /**
+   * Send a join request naming `ssid`. The AP decides whether to associate
+   * us (radio on + SSID matches); this side only broadcasts the ask.
+   */
+  joinWireless(ssid: string): void {
+    if (!this.ctx) return;
+    this.ctx.send(RADIO_PORT, {
+      kind: "ethernet",
+      srcMac: this.mac,
+      dstMac: BROADCAST_MAC,
+      vlan: null,
+      forwardCount: 0,
+      payload: { kind: "assoc", ssid },
+    });
+  }
+
   startDhcp(): void {
     if (!this.ctx) return;
     const xid = (parseInt(this.mac.slice(-5).replace(/:/g, ""), 16) || 1) & 0xffff;

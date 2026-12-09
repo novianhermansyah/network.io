@@ -1,0 +1,107 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Pengalamatan Otomatis dengan DHCP",
+    "description": "Berhenti mengetik alamat di setiap host: buat pool DHCP di router dan biarkan dua PC menyewa alamatnya sendiri, lengkap dengan gateway.",
+    "difficulty": 2,
+    "tags": ["dhcp", "addressing"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [2, 0] },
+      { "id": "R1", "kind": "router", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/3" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.10.1 255.255.255.0",
+      "exit"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "dhcp-pool",
+      "title": "Buat pool DHCP",
+      "text": "R1 sudah menjadi gateway untuk 10.0.10.0/24 di Gi0/0. Sekarang\nbiarkan dia mengeluarkan alamat dari subnet itu, tanpa kamu mengetik di\nsetiap PC.\n\nDi R1 (enable, lalu configure terminal):\n\nip dhcp pool LAN\nnetwork 10.0.10.0 255.255.255.0\ndefault-router 10.0.10.1\n\nPool bernama LAN mencakup subnet dan memberitahu client gateway mana yang dipakai.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "dhcp.pools",
+        "op": "contains",
+        "value": {
+          "name": "LAN",
+          "network": "10.0.10.0/24",
+          "mask": "255.255.255.0",
+          "router": "10.0.10.1"
+        }
+      }
+    },
+    {
+      "id": "pc1-lease",
+      "title": "PC1 meminta alamat",
+      "text": "Di PC1, berhenti mengonfigurasi secara manual dan minta sewa:\n\nip address dhcp\n\nClient menyiarkan DISCOVER, server menawarkan host kosong terendah,\nclient memintanya, lalu server mengonfirmasi.",
+      "check": {
+        "type": "state",
+        "device": "PC1",
+        "path": "ipSource",
+        "op": "eq",
+        "value": "dhcp"
+      }
+    },
+    {
+      "id": "pc2-lease",
+      "title": "PC2 meminta alamat",
+      "text": "Lakukan hal yang sama di PC2:\n\nip address dhcp\n\nDua client dalam satu pool tidak boleh diberi alamat yang sama — server\nmengeluarkan setiap sewa yang sudah diberikan.",
+      "check": {
+        "type": "state",
+        "device": "PC2",
+        "path": "ipSource",
+        "op": "eq",
+        "value": "dhcp"
+      }
+    },
+    {
+      "id": "ping-across",
+      "title": "Buktikan alamat hasil sewa bekerja",
+      "text": "Di PC1, ping alamat yang diterima PC2. Dua host yang menyewa dari\npool yang sama, di VLAN yang sama, harus bisa saling menjangkau:\n\nshow ip\nping <alamat PC2>",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "PC2"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "dhcp-pool",
+      "text": "ip dhcp pool membuat pool dan menjadikannya aktif; baris network dan default-router berikutnya berlaku untuk pool itu."
+    },
+    {
+      "for": "pc1-lease",
+      "text": "Di PC, CLI-nya single user mode: ketik ip address dhcp langsung, tidak perlu enable."
+    },
+    {
+      "for": "ping-across",
+      "text": "Kalau ping gagal, jalankan show dhcp binding di R1: dua sewa dengan alamat sama berarti bug server; daftar kosong berarti DISCOVER tak sampai ke router."
+    }
+  ]
+}

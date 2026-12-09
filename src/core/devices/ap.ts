@@ -34,6 +34,8 @@ export interface ApState {
   ssid: string;
   /** MACs currently associated (wireless clients), in join order. */
   clients: Mac[];
+  /** Number of associated clients — the lab-checkable scalar. */
+  clientCount: number;
   /** Whether the radio is broadcasting the SSID. */
   enabled: boolean;
   /** Optional management IP on the wired uplink (null when unset). */
@@ -147,6 +149,16 @@ export class Ap implements DeviceModel {
     if (ctx === null) return;
     const now = ctx.now();
 
+    // A client-initiated join: associate the sender when we are open for
+    // that SSID. Ignored when the radio is off / SSID differs / no SSID.
+    if (frame.payload.kind === "assoc") {
+      if (this.enabled && this.ssid !== "" && frame.payload.ssid === this.ssid) {
+        this.associate(frame.srcMac);
+        ctx.log(`ap ${this.id}: ${frame.srcMac} joined ${this.ssid}`);
+      }
+      return;
+    }
+
     if (frame.payload.kind === "arp" && this.managementIp !== null) {
       this.arpAgent?.onArpPacket(port, frame.payload);
     }
@@ -184,6 +196,7 @@ export class Ap implements DeviceModel {
       kind: "ap",
       ssid: this.ssid,
       clients: [...this.clients],
+      clientCount: this.clients.size,
       enabled: this.enabled,
       ip: this.managementIp,
       mac: this.mac,

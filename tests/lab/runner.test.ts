@@ -112,11 +112,14 @@ describe("LabRunner", () => {
         },
       },
     ]);
-    // initialConfig applies as cli lines, in given order per device.
+    // initialConfig applies as cli lines, in given order per device, then a
+    // single settle advance gives frame-based protocols (OSPF, STP, DHCP)
+    // time to converge before the first grade.
     expect(payloads(requests.slice(1))).toEqual([
       { type: "cli", deviceId: "PC-A", line: "ip address 10.0.0.1 255.255.255.0" },
       { type: "cli", deviceId: "PC-A", line: "ip default-gateway 10.0.0.2" },
       { type: "cli", deviceId: "PC-B", line: "ip address 10.0.0.2 255.255.255.0" },
+      { type: "advance", ms: 6000 },
     ]);
 
     // The snapshot shows the world the lab asked for: IPs and the link.

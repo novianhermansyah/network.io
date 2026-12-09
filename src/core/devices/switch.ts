@@ -347,6 +347,10 @@ export class Switch implements DeviceModel {
       outputs.push(known.port);
     }
     for (const outPort of outputs) {
+      // A blocking port never carries data frames out — that is the whole
+      // point of spanning tree. (Ingress on a blocking port is already
+      // dropped above; this closes the egress side.)
+      if (this.stpRole(outPort) === "blocking") continue;
       // Egress rules: access ports send only their access VLAN, untagged;
       // trunks send the VID tagged, dropped if the trunk disallows it.
       const out = this.getVlanCfg(outPort);
@@ -373,6 +377,8 @@ export class Switch implements DeviceModel {
   /** Emit `frame` out of every access/trunk port serving `vlan`. */
   private sendOnVlan(vlan: number, frame: EthernetFrame): void {
     for (const p of this.ports) {
+      // Same rule as ordinary egress: a blocking port carries no data.
+      if (this.stpRole(p.id) === "blocking") continue;
       const cfg = this.getVlanCfg(p.id);
       if (!this.getPortConfig(p.id).up) continue;
       if (cfg.mode === "access") {

@@ -1,0 +1,108 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Akses Nirkabel: SSID dan Join Client",
+    "description": "Konfigurasi access point, sambungkan laptop ke SSID-nya, dan buktikan klien nirkabel menjangkau LAN kabel.",
+    "difficulty": 3,
+    "tags": ["wireless", "ap"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "LT1", "kind": "laptop", "cell": [0, 0] },
+      { "id": "AP1", "kind": "ap", "cell": [1, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [2, 0] },
+      { "id": "PC1", "kind": "pc", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "LT1", "port": "Radio0" },
+        "b": { "deviceId": "AP1", "port": "Radio0" }
+      },
+      {
+        "a": { "deviceId": "AP1", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "PC1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": ["ip address 10.0.50.10 255.255.255.0"]
+  },
+  "objectives": [
+    {
+      "id": "ap-ssid",
+      "title": "Beri nama jaringan nirkabel",
+      "text": "Radio AP1 mati dan tidak punya SSID, jadi belum ada yang bisa join.\nDi AP1:\n\nssid office\n\nItu memberi nama jaringan nirkabel yang harus diminta klien.",
+      "check": {
+        "type": "state",
+        "device": "AP1",
+        "path": "ssid",
+        "op": "eq",
+        "value": "office"
+      }
+    },
+    {
+      "id": "ap-radio",
+      "title": "Nyalakan radio",
+      "text": "AP dengan nama tapi radio diam tidak terlihat. Nyalakan:\n\nradio on\n\nMematikan radio nanti akan memutus semua klien yang terasosiasi.",
+      "check": {
+        "type": "state",
+        "device": "AP1",
+        "path": "enabled",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "laptop-join",
+      "title": "Sambungkan laptop ke SSID",
+      "text": "LT1 adalah klien nirkabel — port-nya Radio0 dan tanpa kabel. Buat\ndia meminta bergabung ke jaringan berdasarkan nama:\n\nwireless join office\n\nAP memeriksa bahwa radio menyala dan SSID cocok, lalu mengasosiasikan\nLT1. Konfirmasi di AP:\n\nshow wireless\n\nMinimal satu klien harus tercantum.",
+      "check": {
+        "type": "state",
+        "device": "AP1",
+        "path": "clientCount",
+        "op": "gte",
+        "value": 1
+      }
+    },
+    {
+      "id": "laptop-address",
+      "title": "Beri alamat laptop",
+      "text": "Sekarang LT1 ada di LAN nirkabel, beri alamat di subnet yang sama\ndengan PC1:\n\nip address 10.0.50.20 255.255.255.0\n\nTidak perlu gateway: PC1 dan LT1 satu subnet, dijembatani AP dan switch.",
+      "check": {
+        "type": "state",
+        "device": "LT1",
+        "path": "ip",
+        "op": "eq",
+        "value": "10.0.50.20"
+      }
+    },
+    {
+      "id": "wireless-to-wired",
+      "title": "Buktikan nirkabel sampai ke kabel",
+      "text": "AP menjembatani radio ke uplink kabelnya, dan switch meneruskan\ntrafik ke PC1. Dari LT1:\n\nping 10.0.50.10\n\nBalasan 100 persen berarti seluruh jalur nirkabel-ke-kabel bekerja.",
+      "check": {
+        "type": "connectivity",
+        "from": "LT1",
+        "to": "PC1"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "ap-ssid",
+      "text": "CLI AP itu single user mode: ketik ssid office langsung."
+    },
+    {
+      "for": "laptop-join",
+      "text": "Urutan penting: set SSID dan nyalakan radio SEBELUM laptop minta join, kalau tidak AP mengabaikan permintaannya."
+    },
+    {
+      "for": "wireless-to-wired",
+      "text": "Kalau ping gagal, jalankan show wireless di AP1: daftar klien kosong berarti join tidak pernah masuk."
+    }
+  ]
+}

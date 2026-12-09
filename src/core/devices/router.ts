@@ -23,6 +23,9 @@ import {
 /** Default number of router ports. */
 export const ROUTER_PORT_COUNT = 4;
 
+/** How long an un-requested DHCP OFFER holds its address (virtual ms). */
+export const OFFER_TTL_MS = 60_000;
+
 /** OSPF hello interval (virtual ms), pinned for determinism. */
 export const OSPF_HELLO_MS = 500;
 
@@ -159,6 +162,8 @@ export class Router implements DeviceModel {
   /** DHCP server pools and their active leases (P3). */
   private readonly pools = new Map<string, Pool>();
   private leases: Lease[] = [];
+  /** Un-requested OFFERs per client MAC — addresses reserved until they expire. */
+  private readonly pendingOffers = new Map<string, { ip: Ipv4; expiresAt: number }>();
   /** OSPF: enabled once `router ospf <pid>` runs; networks per area. */
   private ospfEnabled = false;
   private ospfNetworks: { prefix: Ipv4Prefix; area: number }[] = [];
@@ -395,56 +400,108 @@ export class Router implements DeviceModel {
     if (!pool) return;
     const now = this.ctx.now();
     pruneLeases(this.leases, now);
+    // Forget expired offers so an address is not held forever by a client
+    // that walked away mid-exchange.
+    for (const [mac, offer] of this.pendingOffers) {
+      if (offer.expiresAt <= now) this.pendingOffers.delete(mac);
+    }
     if (msg.op === "discover") {
-      const reserved = this.reservedAddresses();
-      const ip = allocate(pool, this.leases, reserved, now);
-      if (ip === null) return;
-      // The pool's own server address is the pool's `router` (or the port's
-      // local address when unspecified).
-      const serverId = pool.router ?? this.ifaces.get(port)?.ip ?? "0.0.0.0";
-      this.ctx.send(port, {
-        kind: "ethernet",
-        srcMac: this.macOf(port),
-        dstMac: frame.srcMac,
-        vlan: frame.vlan,
-        forwardCount: 0,
-        payload: {
-          kind: "dhcp",
-          op: "offer",
-          xid: msg.xid,
-          clientMac: msg.clientMac,
-          yiaddr: ip,
-          mask: pool.mask,
-          router: pool.router ?? serverId,
-          serverId,
-        },
-      });
+      this.offerFor(pool, msg, frame, port, now);
       void req;
       return;
     }
     if (msg.op === "request" && msg.yiaddr !== undefined) {
-      const existing = findLease(this.leases, msg.clientMac);
-      if (existing) existing.expiresAt = now + LEASE_TIME_MS;
-      else this.leases.push({ mac: msg.clientMac, ip: msg.yiaddr, expiresAt: now + LEASE_TIME_MS });
-      const serverId = pool.router ?? this.ifaces.get(port)?.ip ?? "0.0.0.0";
-      this.ctx.send(port, {
-        kind: "ethernet",
-        srcMac: this.macOf(port),
-        dstMac: frame.srcMac,
-        vlan: frame.vlan,
-        forwardCount: 0,
-        payload: {
-          kind: "dhcp",
-          op: "ack",
-          xid: msg.xid,
-          clientMac: msg.clientMac,
-          yiaddr: msg.yiaddr,
-          mask: pool.mask,
-          router: pool.router ?? serverId,
-          serverId,
-        },
-      });
+      this.ackFor(pool, msg, frame, port, now);
     }
+  }
+
+  /**
+   * Answer a DISCOVER with an OFFER.
+   *
+   * An OFFER is a promise: until the client REQUESTs it, that address must
+   * be withheld from every OTHER client, or two hosts get offered the same
+   * host (the classic "two PCs, same IP" bug). Each client's outstanding
+   * offer is remembered per MAC and excluded from allocation, and a repeat
+   * DISCOVER from the same MAC gets the SAME address back — as a real
+   * server does.
+   */
+  private offerFor(
+    pool: Pool,
+    msg: DhcpMessage,
+    frame: EthernetFrame,
+    port: PortId,
+    now: number,
+  ): void {
+    if (!this.ctx) return;
+    let ip = this.pendingOffers.get(msg.clientMac)?.ip ?? null;
+    if (ip === null) {
+      const reserved = this.reservedAddresses();
+      // Other clients' outstanding offers are spoken for, so pass them to
+      // the allocator as reservations.
+      const offered: Lease[] = [...this.pendingOffers.entries()]
+        .filter(([mac]) => mac !== msg.clientMac)
+        .map(([mac, o]) => ({ mac, ip: o.ip, expiresAt: o.expiresAt }));
+      ip = allocate(pool, [...this.leases, ...offered], reserved, now);
+      if (ip === null) return;
+      this.pendingOffers.set(msg.clientMac, { ip, expiresAt: now + OFFER_TTL_MS });
+    }
+    const serverId = pool.router ?? this.ifaces.get(port)?.ip ?? "0.0.0.0";
+    this.ctx.send(port, {
+      kind: "ethernet",
+      srcMac: this.macOf(port),
+      dstMac: frame.srcMac,
+      vlan: frame.vlan,
+      forwardCount: 0,
+      payload: {
+        kind: "dhcp",
+        op: "offer",
+        xid: msg.xid,
+        clientMac: msg.clientMac,
+        yiaddr: ip,
+        mask: pool.mask,
+        router: pool.router ?? serverId,
+        serverId,
+      },
+    });
+  }
+
+  /** Answer a REQUEST with an ACK and record/renew the lease. */
+  private ackFor(
+    pool: Pool,
+    msg: DhcpMessage,
+    frame: EthernetFrame,
+    port: PortId,
+    now: number,
+  ): void {
+    if (!this.ctx || msg.yiaddr === undefined) return;
+    const existing = findLease(this.leases, msg.clientMac);
+    const holdsOffer = this.pendingOffers.get(msg.clientMac)?.ip === msg.yiaddr;
+    // Accept only an address the client was actually offered (or, for a
+    // renewal, one it already holds). A REQUEST for any other address is
+    // silently ignored, so a client cannot claim an arbitrary host.
+    const mayTake = holdsOffer || (existing !== null && existing.ip === msg.yiaddr);
+    if (!mayTake) return;
+    this.pendingOffers.delete(msg.clientMac);
+    if (existing) existing.expiresAt = now + LEASE_TIME_MS;
+    else this.leases.push({ mac: msg.clientMac, ip: msg.yiaddr, expiresAt: now + LEASE_TIME_MS });
+    const serverId = pool.router ?? this.ifaces.get(port)?.ip ?? "0.0.0.0";
+    this.ctx.send(port, {
+      kind: "ethernet",
+      srcMac: this.macOf(port),
+      dstMac: frame.srcMac,
+      vlan: frame.vlan,
+      forwardCount: 0,
+      payload: {
+        kind: "dhcp",
+        op: "ack",
+        xid: msg.xid,
+        clientMac: msg.clientMac,
+        yiaddr: msg.yiaddr,
+        mask: pool.mask,
+        router: pool.router ?? serverId,
+        serverId,
+      },
+    });
   }
 
   attach(ctx: DeviceContext): void {

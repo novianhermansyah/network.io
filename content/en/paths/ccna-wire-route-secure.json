@@ -101,6 +101,101 @@
       ]
     },
     {
+      "id": "ip-services-dynamic-addressing",
+      "title": "IP Services: DHCP",
+      "lessons": [
+        {
+          "id": "dhcp-address-allocation",
+          "type": "text",
+          "title": "Dynamic host configuration",
+          "body": "## Let the network hand out addresses\n\nA static address is precise but repetitive. In a real office, a DHCP server leases an address, subnet mask, and default gateway to each client through a four-message exchange: DISCOVER, OFFER, REQUEST, ACK. The client can begin without an address; the first two messages are Ethernet broadcasts.\n\nA pool binds an address range to a subnet and a router option. Allocation must exclude the router's own address and every active lease: two clients must never receive the same host. A lease is time-bounded, so expired addresses can return to the pool.\n\nYou will configure `ip dhcp pool`, `network`, and `default-router` on a router, then ask two PCs to `ip address dhcp`. Use `show dhcp binding` to inspect the server's leases and `show ip` on each PC to see the result."
+        },
+        {
+          "id": "lab-dhcp-addressing",
+          "type": "lab",
+          "title": "Hands-on: automatic addressing with DHCP",
+          "lab": "dhcp-addressing",
+          "body": "Create a DHCP pool on R1, lease addresses to two PCs, and verify that each client receives a unique address and the correct gateway."
+        }
+      ]
+    },
+    {
+      "id": "ip-connectivity-dynamic-routing",
+      "title": "Dynamic Routing: OSPF",
+      "lessons": [
+        {
+          "id": "ospf-neighbors-and-routes",
+          "type": "text",
+          "title": "Routers learning from routers",
+          "body": "## Replace hand-written routes with a shared protocol\n\nStatic routes are simple, but every topology change means editing each router by hand — and remembering the return path. OSPF is a link-state routing protocol: routers discover neighbors with hellos, advertise the networks they know, and install routes learned from an adjacent router.\n\nIn this simulator's single-area OSPF, `router ospf <pid>` enables the process and `network <prefix> area 0` selects the subnets to advertise. Both ends of the shared link must participate in the same area. Check `show ip ospf neighbor` for a FULL adjacency, then `show ip route` for OSPF-learned routes.\n\nThis is an educational hello-and-route-learning model, not the full OSPF database exchange or SPF calculation of production routers — see the documented simulator divergences."
+        },
+        {
+          "id": "lab-ospf-single-area",
+          "type": "lab",
+          "title": "Hands-on: learn routes with OSPF",
+          "lab": "ospf-single-area",
+          "body": "Enable OSPF area 0 on both routers, confirm the neighbor reaches FULL, and ping between the two LANs without adding static routes."
+        }
+      ]
+    },
+    {
+      "id": "network-access-loop-prevention",
+      "title": "Network Access: Spanning Tree",
+      "lessons": [
+        {
+          "id": "stp-why-block-a-link",
+          "type": "text",
+          "title": "Redundant links need a loop-free tree",
+          "body": "## Keep redundancy without keeping the loop\n\nRedundant switch links improve resilience, but a Layer-2 loop lets broadcasts circulate indefinitely and multiplies them into a storm. Spanning Tree Protocol elects one root bridge, gives each switch a best path to that root, and puts a redundant port into blocking so the forwarding topology is a tree.\n\nThe simulator models deterministic 802.1D basics: bridge-id election, root/designated/blocking roles, and event-driven convergence. It does not model listening/learning timers or a full BPDU state machine. `show spanning-tree` exposes the root and each port role.\n\nA blocked port is not broken: it is intentionally held out of data forwarding while still participating in BPDU exchange. In the triangle lab, observe the blocked port and verify that end hosts still have a path."
+        },
+        {
+          "id": "lab-stp-loop-prevention",
+          "type": "lab",
+          "title": "Hands-on: prevent a switch loop",
+          "lab": "stp-loop-prevention",
+          "body": "Inspect the root election and single blocked port in a three-switch triangle, address the hosts, and verify that spanning tree preserves connectivity."
+        }
+      ]
+    },
+    {
+      "id": "wireless-access-fundamentals",
+      "title": "Network Access: Wireless",
+      "lessons": [
+        {
+          "id": "ssid-and-association",
+          "type": "text",
+          "title": "From SSID to the wired LAN",
+          "body": "## An access point bridges two kinds of access\n\nA wireless client joins a named SSID; the AP associates the client and bridges its traffic onto the wired LAN. In a production WLAN, joining involves authentication, encryption, channel selection, and 802.11 management frames. This simulator intentionally models only the essentials: an AP's SSID/radio state, an explicit laptop join request, and an association-gated bridge between `Radio0` and the wired uplink.\n\nThe order matters: set the SSID and enable the radio before the laptop runs `wireless join <ssid>`. The AP only relays frames from associated laptops. Then the laptop can use normal IP addressing and ping a wired host, making the wireless-to-Ethernet path visible and testable."
+        },
+        {
+          "id": "lab-wireless-access",
+          "type": "lab",
+          "title": "Hands-on: connect a laptop over Wi-Fi",
+          "lab": "wireless-access",
+          "body": "Configure AP1's SSID and radio, join LT1, address the laptop, and ping a PC on the wired switch."
+        }
+      ]
+    },
+    {
+      "id": "security-firewall-practice",
+      "title": "Security Fundamentals: Stateful ACLs",
+      "lessons": [
+        {
+          "id": "stateful-acl-filtering",
+          "type": "text",
+          "title": "Permit what you intend, deny the rest",
+          "body": "## A firewall policy is a testable boundary\n\nAn extended access list evaluates rules in order against protocol, source, and destination. The first match wins; if nothing matches, the implicit rule is deny. Binding the ACL to an interface direction matters: `in` filters frames as they arrive, while `out` filters them as they leave.\n\nThis firewall also tracks permitted flow tuples so the matching return traffic can pass without a second broad allow rule. Its state exposes per-ACL permit/deny counters and the flow table, so the policy can be checked by a lab rather than trusted on sight. The simulator has no TCP/UDP ports, so it cannot model PAT/NAT overload or port-specific rules.\n\nStart with a least-privilege rule, bind it at the correct boundary, then prove both the allowed and denied cases. Always inspect counters after traffic has crossed the device."
+        },
+        {
+          "id": "lab-firewall-protected-server",
+          "type": "lab",
+          "title": "Hands-on: protect a server with a firewall",
+          "lab": "firewall-protected-server",
+          "body": "Create an extended ACL permitting ICMP from the LAN, bind it inbound on the LAN interface, reach the server, and verify that firewall counters record the traffic."
+        }
+      ]
+    },
+    {
       "id": "security-fundamentals",
       "title": "Security Fundamentals",
       "lessons": [
@@ -138,7 +233,7 @@
           "id": "final-lab-recheck",
           "type": "text",
           "title": "Stress-test the full path",
-          "body": "## One more pass through everything\n\nYou have now done every hands-on lab in this path: VLAN basics, trunking, host addressing, static routing, and router-on-a-stick. This final lesson is a short checklist to re-run against any topology you open:\n\n- Access ports are in their own VLAN, and `show vlan` confirms it.\n- Trunk ports are in trunk mode with an explicit `allowed` list, not all.\n- Every host has an address in its own subnet and a default gateway pointing at the router interface on that subnet.\n- Every router has the routes it needs — directly connected or static — in both directions.\n- A `ping` from the far host to the near host succeeds, and the reply succeeds too.\n\nIf all five boxes are ticked, the loop you have just walked — wire, segment, address, route, verify — is the core loop of network engineering, and the labs in this path are the proof that you can drive it by hand."
+          "body": "## One more pass through everything\n\nYou have now worked through the hands-on labs in this path: VLAN basics and trunking, host addressing, static routing, router-on-a-stick, DHCP, OSPF, spanning tree, wireless access, and firewall ACLs. This final lesson is a short checklist to re-run against any topology you open:\n\n- Access ports are in their own VLAN, and `show vlan` confirms it.\n- Trunk ports are in trunk mode with an explicit `allowed` list, not all.\n- Every host has an address in its own subnet and a default gateway pointing at the router interface on that subnet.\n- Every router has the routes it needs — directly connected or static — in both directions.\n- A `ping` from the far host to the near host succeeds, and the reply succeeds too.\n\nIf all five boxes are ticked, the loop you have just walked — wire, segment, address, route, verify — is the core loop of network engineering, and the labs in this path are the proof that you can drive it by hand."
         }
       ]
     }

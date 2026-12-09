@@ -1,0 +1,107 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Automatic Addressing with DHCP",
+    "description": "Stop typing addresses on every host: build a DHCP pool on the router and let two PCs lease their own addresses, gateways included.",
+    "difficulty": 2,
+    "tags": ["dhcp", "addressing"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "SW1", "kind": "switch", "cell": [1, 0] },
+      { "id": "PC2", "kind": "pc", "cell": [2, 0] },
+      { "id": "R1", "kind": "router", "cell": [3, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "SW1", "port": "Gi0/1" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/2" },
+        "b": { "deviceId": "PC2", "port": "Eth0" }
+      },
+      {
+        "a": { "deviceId": "SW1", "port": "Gi0/3" },
+        "b": { "deviceId": "R1", "port": "Gi0/0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "R1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.10.1 255.255.255.0",
+      "exit"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "dhcp-pool",
+      "title": "Create the DHCP pool",
+      "text": "R1 is already the gateway for 10.0.10.0/24 on Gi0/0. Now make it\nhand out addresses from that subnet instead of you typing one on each\nPC.\n\nOn R1 (enable, then configure terminal):\n\nip dhcp pool LAN\nnetwork 10.0.10.0 255.255.255.0\ndefault-router 10.0.10.1\n\nThe pool named LAN covers the subnet and tells clients which gateway to use.",
+      "check": {
+        "type": "state",
+        "device": "R1",
+        "path": "dhcp.pools",
+        "op": "contains",
+        "value": {
+          "name": "LAN",
+          "network": "10.0.10.0/24",
+          "mask": "255.255.255.0",
+          "router": "10.0.10.1"
+        }
+      }
+    },
+    {
+      "id": "pc1-lease",
+      "title": "PC1 asks for an address",
+      "text": "On PC1, stop configuring by hand and request a lease:\n\nip address dhcp\n\nThe client broadcasts DISCOVER, the server offers the lowest free\nhost, the client requests it, and the server acknowledges.",
+      "check": {
+        "type": "state",
+        "device": "PC1",
+        "path": "ipSource",
+        "op": "eq",
+        "value": "dhcp"
+      }
+    },
+    {
+      "id": "pc2-lease",
+      "title": "PC2 asks for an address",
+      "text": "Do the same on PC2:\n\nip address dhcp\n\nTwo clients in one pool must never be handed the same address — the\nserver excludes every lease it has already given out.",
+      "check": {
+        "type": "state",
+        "device": "PC2",
+        "path": "ipSource",
+        "op": "eq",
+        "value": "dhcp"
+      }
+    },
+    {
+      "id": "ping-across",
+      "title": "Prove the leased addresses work",
+      "text": "If both PCs leased distinct addresses, they are two hosts in one\nVLAN and must reach each other. From PC1:\n\nshow ip\nping <PC2 address>\n\nA 100 percent reply proves both leases are real, unique, and usable.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "PC2"
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "dhcp-pool",
+      "text": "ip dhcp pool creates the pool and makes it current; the next network and default-router lines apply to it."
+    },
+    {
+      "for": "pc1-lease",
+      "text": "On a PC the CLI is single user mode: type ip address dhcp directly, no enable needed."
+    },
+    {
+      "for": "ping-across",
+      "text": "If the ping fails, run show dhcp binding on R1: two leases with the same address is a server bug, an empty list means DISCOVER never reached the router."
+    }
+  ]
+}

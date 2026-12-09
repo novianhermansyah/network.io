@@ -1,10 +1,14 @@
 {
   "labs": {
-    "success-criterion-inter-vlan": { "topic": "Routing Inter-VLAN", "description": "Verifikasi konektivitas inter-VLAN antara PC-A (VLAN 10) dan PC-B (VLAN 20) melalui SVI di R1." },
+    "success-criterion-inter-vlan": { "topic": "Routing Antar-VLAN", "description": "Verifikasi konektivitas antar-VLAN antara PC-A (VLAN 10) dan PC-B (VLAN 20) melalui SVI di R1." },
     "vlan-basics": { "topic": "VLAN Dasar", "description": "Hubungkan PC-A ke SW1 dan PC-B melalui port akses SW1 di VLAN 10." },
     "static-routing": { "topic": "Routing Statis", "description": "Konfigurasi route statis di R1 (192.168.1.0/24 → 192.168.2.0/24) dan uji ping." },
-    "host-addressing": { "topic": "Penempatan Alamat Host", "description": "Tetapkan IP statis, subnet mask, dan gateway ke PC-A untuk akses LAN." },
-    "vlan-trunking": { "topic": "Trunking VLAN", "description": "Trunk SW1 ke R1 dengan dot1Q, agar SW1 route keduanya VLAN." },
-    "firewall-protected-server": { "topic": "Firewall & Keamanan", "description": "Tempatkan server di belakang firewall stateful dengan ACL extended, lalu buktikan filternya bekerja." }
+    "host-addressing": { "topic": "Pengalamatan Host", "description": "Tetapkan IP statis, subnet mask, dan gateway ke PC-A untuk akses LAN." },
+    "vlan-trunking": { "topic": "Trunking VLAN", "description": "Trunk SW1 ke R1 dengan dot1Q, agar SW1 dapat merutekan antar-VLAN." },
+    "firewall-protected-server": { "topic": "Firewall & Keamanan", "description": "Tempatkan server di belakang firewall stateful dengan ACL extended, lalu buktikan filternya bekerja." },
+    "dhcp-addressing": { "topic": "Layanan IP", "description": "Buat pool DHCP di router dan sewakan alamat ke dua PC secara otomatis." },
+    "ospf-single-area": { "topic": "Routing Dinamis", "description": "Aktifkan OSPF pada dua router agar keduanya mempelajari LAN satu sama lain tanpa static route." },
+    "stp-loop-prevention": { "topic": "Switching", "description": "Buat segitiga switch dan amati spanning tree memilih root serta memblokir satu port." },
+    "wireless-access": { "topic": "Nirkabel", "description": "Atur SSID dan radio AP, hubungkan laptop, lalu jangkau LAN kabel." }
   }
 }

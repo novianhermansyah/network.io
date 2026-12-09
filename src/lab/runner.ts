@@ -22,6 +22,15 @@ import { evaluateLab } from "./checks";
 import type { LabDoc } from "./schema";
 
 /**
+ * Virtual time a lab spends settling right after boot. Protocols that
+ * exchange frames (OSPF hellos at 500 ms, STP BPDUs, DHCP's four messages,
+ * wireless joins at link latency) need time to converge; `initialConfig`
+ * lines are synchronous. In the app the 250 ms auto-advance driver already
+ * keeps time moving; tests drive this explicitly.
+ */
+export const LAB_BOOT_SETTLE_MS = 6000;
+
+/**
  * The lab's display data: what the UI renders, with the checks stripped
  * (verdicts travel with `ObjectiveResult`, never with the guide text).
  */
@@ -71,6 +80,13 @@ export class LabRunner {
         }
       }
     }
+    // Boot settles the world: protocols that exchange frames (OSPF hellos,
+    // STP BPDUs, DHCP, wireless joins) need virtual time to converge, and
+    // `initialConfig` lines are synchronous config, not time. One bounded
+    // advance after boot makes the starting state the CONVERGED state, so a
+    // lab that begins with, say, an OSPF adjacency already up grades
+    // consistently — and `refresh` stays read-only.
+    this.require(host, { id: this.nextId++, type: "advance", ms: LAB_BOOT_SETTLE_MS });
   }
 
   /**

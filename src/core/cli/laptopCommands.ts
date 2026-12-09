@@ -28,6 +28,14 @@ function formatArp(state: LaptopState): string {
 export function laptopCommands(laptop: Laptop): CommandDef[] {
   return [
     {
+      pattern: "wireless join <ssid>",
+      modes: ["user"],
+      help: "Join a wireless SSID",
+      run: (args) => {
+        laptop.joinWireless(args.ssid);
+      },
+    },
+    {
       pattern: "ip address dhcp",
       modes: ["user"],
       help: "Request an address from a DHCP server",

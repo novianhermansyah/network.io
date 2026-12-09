@@ -62,6 +62,11 @@ describe("CCNA starter path content", () => {
       "host-addressing",
       "static-routing",
       "success-criterion-inter-vlan",
+      "dhcp-addressing",
+      "ospf-single-area",
+      "stp-loop-prevention",
+      "wireless-access",
+      "firewall-protected-server",
     ]);
     // The two NEW labs parse under netlab/1.
     expect(parseLab(vlanTrunkingJson as unknown).meta.title).toBe(
