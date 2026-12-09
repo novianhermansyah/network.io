@@ -134,10 +134,10 @@ describe("content loaders", () => {
 
     // Real shipped labs under content/en/labs/ load and validate via getSampleLabs.
     const realEn = getSampleLabs("en");
-    expect(realEn).toHaveLength(11);
+    expect(realEn).toHaveLength(12);
     expect(realEn).toEqual(SAMPLE_LABS);
     // Every shipped lab has an `id` twin, so `id` resolves all too.
-    expect(getSampleLabs("id")).toHaveLength(11);
+    expect(getSampleLabs("id")).toHaveLength(12);
 
     // Historical sample order (index-based picker selection depends on it):
     // success-criterion, vlan-basics, static-routing first, then the newer
@@ -149,6 +149,7 @@ describe("content loaders", () => {
       "Automatic Addressing with DHCP",
       "Protect a Server with a Firewall",
       "Host Addressing and the Default Gateway",
+      "NAT Overload (PAT) at the Edge",
       "Dynamic Routing with OSPF",
       "Spanning Tree and Loop Prevention",
       "VLAN Trunking Between Two Switches",
@@ -164,6 +165,7 @@ describe("content loaders", () => {
       "Pengalamatan Otomatis dengan DHCP",
       "Lindungi Server dengan Firewall",
       "Pengalamatan Host dan Default Gateway",
+      "NAT Overload (PAT) di Tepi Jaringan",
       "Routing Dinamis dengan OSPF",
       "Spanning Tree dan Pencegahan Loop",
       "VLAN Trunking Antara Dua Switch",

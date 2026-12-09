@@ -66,6 +66,26 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
       },
     },
     {
+      pattern: "ip nat inside",
+      modes: ["config-if"],
+      help: "Mark the interface as NAT inside",
+      run: (_args, ctx) => {
+        const port = ctx.currentInterface();
+        if (port === null) return ERR_NOMATCH;
+        fw.setNat(port, "inside");
+      },
+    },
+    {
+      pattern: "ip nat outside",
+      modes: ["config-if"],
+      help: "Mark the interface as NAT outside",
+      run: (_args, ctx) => {
+        const port = ctx.currentInterface();
+        if (port === null) return ERR_NOMATCH;
+        fw.setNat(port, "outside");
+      },
+    },
+    {
       pattern: "ip access-group <acl> <dir>",
       modes: ["config-if"],
       help: "Bind an ACL to the interface (in|out)",
@@ -126,6 +146,21 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
         if (names.length === 0) return "No ACL counters.";
         return names
           .map((n) => `${n}: permit ${st.acls[n].permit}, deny ${st.acls[n].deny}`)
+          .join("\n");
+      },
+    },
+    {
+      pattern: "show ip nat translations",
+      modes: ["user", "privileged"],
+      help: "Show the NAT overload translation table",
+      run: () => {
+        const rows = fw.getState().nat.translations;
+        if (rows.length === 0) return "No NAT translations.";
+        return rows
+          .map(
+            (t) =>
+              `${t.proto} ${t.insideIp}:${t.insidePort} -> ${t.outsideIp}:${t.outsidePort}  (${t.remoteIp}:${t.remotePort})`,
+          )
           .join("\n");
       },
     },

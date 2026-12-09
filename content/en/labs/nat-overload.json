@@ -1,0 +1,100 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "NAT Overload (PAT) at the Edge",
+    "description": "Give a private LAN internet-style access through one public address. Mark the firewall's interfaces inside/outside, then prove a private PC can reach an outside web server through PAT.",
+    "difficulty": 3,
+    "tags": ["nat", "pat", "firewall"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "FW1", "kind": "firewall", "cell": [1, 0] },
+      { "id": "SRV1", "kind": "server", "cell": [2, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "FW1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "FW1", "port": "Gi0/1" },
+        "b": { "deviceId": "SRV1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": [
+      "ip address 10.0.0.10 255.255.255.0",
+      "ip default-gateway 10.0.0.1"
+    ],
+    "FW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.0.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 203.0.113.1 255.255.255.0",
+      "end"
+    ],
+    "SRV1": [
+      "ip address 203.0.113.10 255.255.255.0",
+      "service http on"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "nat-inside",
+      "title": "Mark the LAN interface inside",
+      "text": "NAT overload needs the private and public sides marked. On FW1\n(enable, then configure terminal):\n\ninterface Gi0/0\nip nat inside\n\nThe inside interface is where private clients live.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/0].nat",
+        "op": "eq",
+        "value": "inside"
+      }
+    },
+    {
+      "id": "nat-outside",
+      "title": "Mark the WAN interface outside",
+      "text": "Now mark the public side. Still on FW1:\n\ninterface Gi0/1\nip nat outside",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/1].nat",
+        "op": "eq",
+        "value": "outside"
+      }
+    },
+    {
+      "id": "pat-reach",
+      "title": "Reach the web server through PAT",
+      "text": "With both sides marked, PC1's traffic is translated to the\nfirewall's public address on the way out. Prove a client can open\nTCP 80 to SRV1 (203.0.113.10) through the firewall.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1",
+        "proto": "tcp",
+        "port": 80
+      }
+    },
+    {
+      "id": "translations",
+      "title": "See the translation table",
+      "text": "Each flow allocates an outside port. On FW1 run:\n\nshow ip nat translations\n\nThe table shows the inside host, the translated public address and\nport, and the remote server.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "nat.count",
+        "op": "gte",
+        "value": 1
+      }
+    }
+  ],
+  "hints": [
+    { "for": "nat-inside", "text": "`ip nat inside`/`outside` run in interface configuration mode." },
+    { "for": "pat-reach", "text": "Without NAT the server cannot route back to the private 10.0.0.0/24 address." }
+  ]
+}

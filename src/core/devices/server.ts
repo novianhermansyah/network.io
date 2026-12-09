@@ -116,6 +116,8 @@ export class Server implements DeviceModel {
   private gateway: Ipv4 | null = null;
   private readonly arpSeen = new Map<Ipv4, Mac>();
   private readonly pending = new Map<Ipv4, { job: PingJobImpl; seq: number }[]>();
+  /** Transport replies waiting on ARP for their next hop. */
+  private readonly pendingReplies = new Map<Ipv4, Ipv4Packet[]>();
   private readonly jobs: PingJobImpl[] = [];
   private nextIcmpId: number;
   private readonly services: Record<ServiceName, boolean> = {
@@ -211,6 +213,11 @@ export class Server implements DeviceModel {
           this.pending.delete(ip);
           for (const w of waiting) this.sendEchoFrame(w.job, w.seq, mac);
         }
+        const replies = this.pendingReplies.get(ip);
+        if (replies) {
+          this.pendingReplies.delete(ip);
+          for (const r of replies) this.sendIpv4(SERVER_PORT, mac, r);
+        }
         this.transport?.onResolved(ip, mac);
       },
     });
@@ -291,37 +298,62 @@ export class Server implements DeviceModel {
       (e) => Number(e.split(":")[0]) === payload.dstPort,
     );
     if (!open) return;
-    ctx.send(port, {
+    const reply: Ipv4Packet =
+      pkt.proto === "tcp"
+        ? {
+            kind: "ipv4",
+            src: this.ip,
+            dst: pkt.src,
+            ttl: DEFAULT_TTL,
+            proto: "tcp",
+            payload: {
+              kind: "tcp",
+              srcPort: pkt.payload.dstPort,
+              dstPort: pkt.payload.srcPort,
+              seq: 0,
+              syn: true,
+              ack: true,
+            },
+          }
+        : {
+            kind: "ipv4",
+            src: this.ip,
+            dst: pkt.src,
+            ttl: DEFAULT_TTL,
+            proto: "udp",
+            payload: udpReplyTo(pkt.payload, pkt.payload.dstPort),
+          };
+    // Route the reply like a host: on-subnet straight to the peer,
+    // off-subnet via the default gateway (so a NAT'd source only works
+    // when the gateway can translate it back).
+    const nextHop = this.onSubnet(pkt.src) ? pkt.src : this.gateway;
+    if (nextHop === null) {
+      ctx.log(`server ${this.id}: no route to ${pkt.src} for transport reply`);
+      return;
+    }
+    const dstMac = this.arpAgent?.lookup(nextHop) ?? null;
+    if (dstMac === null) {
+      let queue = this.pendingReplies.get(nextHop);
+      if (!queue) {
+        queue = [];
+        this.pendingReplies.set(nextHop, queue);
+      }
+      queue.push(reply);
+      this.arpAgent?.resolve(port, nextHop);
+      return;
+    }
+    this.sendIpv4(port, dstMac, reply);
+  }
+
+  /** Emit one IPv4 packet to a resolved MAC on `port`. */
+  private sendIpv4(port: PortId, dstMac: Mac, pkt: Ipv4Packet): void {
+    this.ctx?.send(port, {
       kind: "ethernet",
       srcMac: this.mac,
-      dstMac: frame.srcMac,
+      dstMac,
       vlan: null,
       forwardCount: 0,
-      payload:
-        pkt.proto === "tcp"
-          ? {
-              kind: "ipv4",
-              src: this.ip,
-              dst: pkt.src,
-              ttl: DEFAULT_TTL,
-              proto: "tcp",
-              payload: {
-                kind: "tcp",
-                srcPort: pkt.payload.dstPort,
-                dstPort: pkt.payload.srcPort,
-                seq: 0,
-                syn: true,
-                ack: true,
-              },
-            }
-          : {
-              kind: "ipv4",
-              src: this.ip,
-              dst: pkt.src,
-              ttl: DEFAULT_TTL,
-              proto: "udp",
-              payload: udpReplyTo(pkt.payload, pkt.payload.dstPort),
-            },
+      payload: pkt,
     });
   }
 

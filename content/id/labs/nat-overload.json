@@ -1,0 +1,100 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "NAT Overload (PAT) di Tepi Jaringan",
+    "description": "Beri LAN privat akses ala internet lewat satu alamat publik. Tandai interface firewall sebagai inside/outside, lalu buktikan PC privat bisa menjangkau web server di luar lewat PAT.",
+    "difficulty": 3,
+    "tags": ["nat", "pat", "firewall"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "FW1", "kind": "firewall", "cell": [1, 0] },
+      { "id": "SRV1", "kind": "server", "cell": [2, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "FW1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "FW1", "port": "Gi0/1" },
+        "b": { "deviceId": "SRV1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": [
+      "ip address 10.0.0.10 255.255.255.0",
+      "ip default-gateway 10.0.0.1"
+    ],
+    "FW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.0.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 203.0.113.1 255.255.255.0",
+      "end"
+    ],
+    "SRV1": [
+      "ip address 203.0.113.10 255.255.255.0",
+      "service http on"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "nat-inside",
+      "title": "Tandai interface LAN sebagai inside",
+      "text": "NAT overload butuh sisi privat dan publik ditandai. Di FW1\n(enable dulu, lalu configure terminal):\n\ninterface Gi0/0\nip nat inside\n\nInterface inside adalah tempat klien privat berada.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/0].nat",
+        "op": "eq",
+        "value": "inside"
+      }
+    },
+    {
+      "id": "nat-outside",
+      "title": "Tandai interface WAN sebagai outside",
+      "text": "Sekarang tandai sisi publik. Masih di FW1:\n\ninterface Gi0/1\nip nat outside",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/1].nat",
+        "op": "eq",
+        "value": "outside"
+      }
+    },
+    {
+      "id": "pat-reach",
+      "title": "Jangkau web server lewat PAT",
+      "text": "Dengan kedua sisi ditandai, trafik PC1 diterjemahkan ke alamat\npublik firewall saat keluar. Buktikan klien bisa membuka TCP 80 ke\nSRV1 (203.0.113.10) melewati firewall.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1",
+        "proto": "tcp",
+        "port": 80
+      }
+    },
+    {
+      "id": "translations",
+      "title": "Lihat tabel translasi",
+      "text": "Setiap flow memakai satu port luar. Di FW1 jalankan:\n\nshow ip nat translations\n\nTabel menampilkan host inside, alamat publik hasil translasi beserta\nport-nya, dan server tujuan.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "nat.count",
+        "op": "gte",
+        "value": 1
+      }
+    }
+  ],
+  "hints": [
+    { "for": "nat-inside", "text": "`ip nat inside`/`outside` dijalankan di mode konfigurasi interface." },
+    { "for": "pat-reach", "text": "Tanpa NAT, server tidak bisa merutekan balik ke alamat privat 10.0.0.0/24." }
+  ]
+}

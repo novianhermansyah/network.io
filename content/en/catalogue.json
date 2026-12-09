@@ -1,15 +1,52 @@
 {
   "labs": {
-    "success-criterion-inter-vlan": { "topic": "Inter-VLAN Routing", "description": "Verify inter-VLAN connectivity between PC-A (VLAN 10) and PC-B (VLAN 20) via SVI on R1." },
-    "vlan-basics": { "topic": "VLAN Basics", "description": "Connect PC-A to SW1 and PC-B through SW1's access ports in VLAN 10." },
-    "static-routing": { "topic": "Static Routing", "description": "Configure static routes on R1 (192.168.1.0/24 → 192.168.2.0/24) and test ping." },
-    "host-addressing": { "topic": "Host Addressing", "description": "Assign static IP, subnet mask, gateway to PC-A for LAN access." },
-    "vlan-trunking": { "topic": "VLAN Trunking", "description": "Trunk SW1 towards R1 with dot1Q, let SW1 route between VLANs." },
-    "firewall-protected-server": { "topic": "Firewall & Security", "description": "Put a server behind a stateful firewall with an extended ACL, then prove the filter works." },
-    "dhcp-addressing": { "topic": "IP Services", "description": "Build a DHCP pool on the router and lease addresses to two PCs automatically." },
-    "ospf-single-area": { "topic": "Dynamic Routing", "description": "Bring two routers up in OSPF and let them learn each other's LANs without static routes." },
-    "stp-loop-prevention": { "topic": "Switching", "description": "Cable a triangle of switches and see spanning tree elect a root and block one port." },
-    "wireless-access": { "topic": "Wireless", "description": "Configure an AP's SSID and radio, join a laptop, and reach the wired LAN." },
-    "web-server-transport": { "topic": "TCP/UDP Transport", "description": "Start HTTP and DNS services, then prove a client can open TCP 80 and query UDP 53." }
+    "success-criterion-inter-vlan": {
+      "topic": "Inter-VLAN Routing",
+      "description": "Verify inter-VLAN connectivity between PC-A (VLAN 10) and PC-B (VLAN 20) via SVI on R1."
+    },
+    "vlan-basics": {
+      "topic": "VLAN Basics",
+      "description": "Connect PC-A to SW1 and PC-B through SW1's access ports in VLAN 10."
+    },
+    "static-routing": {
+      "topic": "Static Routing",
+      "description": "Configure static routes on R1 (192.168.1.0/24 → 192.168.2.0/24) and test ping."
+    },
+    "host-addressing": {
+      "topic": "Host Addressing",
+      "description": "Assign static IP, subnet mask, gateway to PC-A for LAN access."
+    },
+    "vlan-trunking": {
+      "topic": "VLAN Trunking",
+      "description": "Trunk SW1 towards R1 with dot1Q, let SW1 route between VLANs."
+    },
+    "firewall-protected-server": {
+      "topic": "Firewall & Security",
+      "description": "Put a server behind a stateful firewall with an extended ACL, then prove the filter works."
+    },
+    "dhcp-addressing": {
+      "topic": "IP Services",
+      "description": "Build a DHCP pool on the router and lease addresses to two PCs automatically."
+    },
+    "ospf-single-area": {
+      "topic": "Dynamic Routing",
+      "description": "Bring two routers up in OSPF and let them learn each other's LANs without static routes."
+    },
+    "stp-loop-prevention": {
+      "topic": "Switching",
+      "description": "Cable a triangle of switches and see spanning tree elect a root and block one port."
+    },
+    "wireless-access": {
+      "topic": "Wireless",
+      "description": "Configure an AP's SSID and radio, join a laptop, and reach the wired LAN."
+    },
+    "web-server-transport": {
+      "topic": "TCP/UDP Transport",
+      "description": "Start HTTP and DNS services, then prove a client can open TCP 80 and query UDP 53."
+    },
+    "nat-overload": {
+      "topic": "NAT & Edge",
+      "description": "Overload one public address with PAT: mark inside/outside, then prove a private client reaches an outside server."
+    }
   }
 }

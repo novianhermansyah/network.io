@@ -13,11 +13,11 @@
  *   (src→dst proto) is remembered, so the matching reverse flow is
  *   permitted without an explicit rule. No TCP state machine — the flow
  *   table is keyed by the (src, dst, proto) triple the engine carries.
- *
- * NAT overload is deliberately NOT modelled here (docs/divergences.md
- * #22): the packet model has no transport ports, so PAT cannot be
- * distinguished from plain routing. Masquerading would give wrong lab
- * semantics.
+ * - NAT overload (PAT, P5): interfaces marked `ip nat inside`/`outside`
+ *   translate a transit TCP/UDP packet's source from the inside host to
+ *   the outside interface address with a deterministically allocated
+ *   port; replies are translated back through the recorded entry. ICMP
+ *   transits untranslated (there is no port to PAT on).
  */
 import type { DeviceContext, DeviceModel, PortInfo } from "../device";
 import type { EthernetFrame, Ipv4Packet, IcmpIpv4Packet } from "../frame";
@@ -52,6 +52,8 @@ export interface FirewallState {
     inAcl: string | null;
     /** ACL name bound outbound, or null. */
     outAcl: string | null;
+    /** NAT role of the interface ("inside"/"outside"), or null. */
+    nat: "inside" | "outside" | null;
   }[];
   /**
    * Configured ACLs keyed by name, rules in evaluation order. Keyed (not
@@ -66,6 +68,26 @@ export interface FirewallState {
   >;
   /** Active stateful flow tuples `src>dst/proto`. */
   flows: string[];
+  /**
+   * NAT overload table (P5): one entry per translated flow, in allocation
+   * order. `outsidePort` starts at 1024 and increments deterministically
+   * per new flow; an existing (insideIp, insidePort, outsideIp, outsidePort,
+   * proto) tuple is reused.
+   */
+  nat: {
+    /** Number of active translation entries (the lab-checkable scalar). */
+    count: number;
+    translations: {
+      proto: "tcp" | "udp";
+      insideIp: Ipv4;
+      insidePort: number;
+      outsideIp: Ipv4;
+      outsidePort: number;
+      /** The remote (outside-side) destination the flow talks to. */
+      remoteIp: Ipv4;
+      remotePort: number;
+    }[];
+  };
 }
 
 interface IfaceCfg {
@@ -74,6 +96,7 @@ interface IfaceCfg {
   up: boolean;
   inAcl: string | null;
   outAcl: string | null;
+  nat: "inside" | "outside" | null;
 }
 
 interface PendingSend {
@@ -84,6 +107,25 @@ interface PendingSend {
 /** A flow tuple remembered for stateful return traffic. */
 function flowKey(src: Ipv4, dst: Ipv4, proto: string): string {
   return `${src}>${dst}/${proto}`;
+}
+
+/** The port carried by a tcp/udp packet (null for icmp). */
+function portOf(pkt: Ipv4Packet): number | null {
+  return pkt.proto === "icmp" ? null : pkt.payload.srcPort;
+}
+
+/** The destination port carried by a tcp/udp packet (null for icmp). */
+function dstPortOf(pkt: Ipv4Packet): number | null {
+  return pkt.proto === "icmp" ? null : pkt.payload.dstPort;
+}
+
+/** Rewrite a packet's transport source (or destination) port in place. */
+function withPort(pkt: Ipv4Packet, port: number, dst: boolean): Ipv4Packet {
+  if (pkt.proto === "icmp") return pkt;
+  const payload = dst
+    ? { ...pkt.payload, dstPort: port }
+    : { ...pkt.payload, srcPort: port };
+  return { ...pkt, payload } as Ipv4Packet;
 }
 
 /** Whether `ip` matches `pattern` ("any" matches everything). */
@@ -123,6 +165,10 @@ export class Firewall implements DeviceModel {
   private readonly verdicts = new Map<string, { permit: number; deny: number }>();
   /** Permitted forward flows (stateful return allowance). */
   private readonly flows = new Set<string>();
+  /** NAT overload entries, in allocation order. */
+  private readonly natTable: FirewallState["nat"]["translations"] = [];
+  /** The next outside port to allocate (deterministic counter). */
+  private nextNatPort = 1024;
 
   constructor(id: string, portCount: number = ROUTER_PORT_COUNT) {
     this.id = id;
@@ -154,6 +200,12 @@ export class Firewall implements DeviceModel {
   setAclBinding(port: PortId, dir: "in" | "out", acl: string | null): void {
     const cur = this.iface(port);
     this.ifaces.set(port, { ...cur, [dir === "in" ? "inAcl" : "outAcl"]: acl });
+  }
+
+  /** Mark a port's NAT role. `null` clears it. */
+  setNat(port: PortId, role: "inside" | "outside" | null): void {
+    const cur = this.iface(port);
+    this.ifaces.set(port, { ...cur, nat: role });
   }
 
   /** Append a rule to (or create) the named ACL. */
@@ -224,6 +276,16 @@ export class Firewall implements DeviceModel {
     }
     if (p.kind !== "ipv4") return;
 
+    // Reverse NAT first: a reply to a translated inside flow comes back
+    // addressed to the outside interface (one of our own IPs), so rewrite
+    // it to the inside host before the local-IP or transit paths.
+    const inbound = this.natInbound(p);
+    if (inbound !== null) {
+      if (!this.permit(cfg.inAcl, inbound, "in")) return;
+      this.forward(port, inbound);
+      return;
+    }
+
     const localIp = this.ipOf(p.dst);
     if (localIp !== null) {
       if (p.proto !== "icmp") return; // firewalls do not listen on TCP/UDP
@@ -249,6 +311,7 @@ export class Firewall implements DeviceModel {
         up: cfg.up,
         inAcl: cfg.inAcl,
         outAcl: cfg.outAcl,
+        nat: cfg.nat,
       };
     });
     const acls: FirewallState["acls"] = {};
@@ -266,6 +329,10 @@ export class Firewall implements DeviceModel {
       interfaces,
       acls,
       flows: [...this.flows],
+      nat: {
+        count: this.natTable.length,
+        translations: this.natTable.map((e) => ({ ...e })),
+      },
     };
   }
 
@@ -279,6 +346,7 @@ export class Firewall implements DeviceModel {
         up: true,
         inAcl: null,
         outAcl: null,
+        nat: null,
       }
     );
   }
@@ -364,7 +432,81 @@ export class Firewall implements DeviceModel {
     }
     // Outbound filtering applies to transit traffic leaving the box.
     if (!this.permit(this.iface(egress.outPort).outAcl, pkt, "out")) return;
-    this.sendIp(egress.outPort, egress.nextHop, { ...pkt, ttl });
+    // NAT overload when the packet leaves an outside port bound for
+    // outside while it came from an inside one.
+    const translated = this.natOutbound(_inPort, egress.outPort, pkt);
+    this.sendIp(egress.outPort, egress.nextHop, { ...translated, ttl });
+  }
+
+  // ---- NAT overload (PAT) --------------------------------------------
+
+  /**
+   * Outbound translation: packet leaving `outPort` (marked outside) that
+   * arrived on `inPort` (marked inside) gets its source address/port
+   * rewritten to the outside interface and a deterministic port. Returns
+   * the packet unchanged when translation does not apply (icmp, same
+   * side, unmarked ports).
+   */
+  private natOutbound(
+    inPort: PortId,
+    outPort: PortId,
+    pkt: Ipv4Packet,
+  ): Ipv4Packet {
+    const src = this.iface(inPort);
+    const dst = this.iface(outPort);
+    if (src.nat !== "inside" || dst.nat !== "outside") return pkt;
+    const insidePort = portOf(pkt);
+    if (insidePort === null || pkt.proto === "icmp") return pkt;
+    const outsideIp = dst.ip;
+    if (outsideIp === null) return pkt;
+    const remotePort = dstPortOf(pkt) as number;
+
+    // Reuse an existing entry for the same flow tuple.
+    let entry = this.natTable.find(
+      (e) =>
+        e.proto === pkt.proto &&
+        e.insideIp === pkt.src &&
+        e.insidePort === insidePort &&
+        e.outsideIp === outsideIp &&
+        e.remoteIp === pkt.dst &&
+        e.remotePort === remotePort,
+    );
+    if (!entry) {
+      entry = {
+        proto: pkt.proto,
+        insideIp: pkt.src,
+        insidePort,
+        outsideIp,
+        outsidePort: this.nextNatPort++,
+        remoteIp: pkt.dst,
+        remotePort,
+      };
+      this.natTable.push(entry);
+    }
+    const moved = withPort(pkt, entry.outsidePort, false);
+    return { ...moved, src: outsideIp } as Ipv4Packet;
+  }
+
+  /**
+   * Inbound translation: a packet destined to the outside interface's
+   * address (or any of our addresses) whose (proto, dstPort) matches a
+   * produced outside port is a reply to a translated inside flow; rewrite
+   * the destination back to the inside host and port. Returns null when
+   * no entry matches (the packet is not NAT-return traffic).
+   */
+  private natInbound(pkt: Ipv4Packet): Ipv4Packet | null {
+    if (pkt.proto === "icmp") return null;
+    const dstPort = dstPortOf(pkt) as number;
+    const entry = this.natTable.find(
+      (e) =>
+        e.proto === pkt.proto &&
+        e.outsideIp === pkt.dst &&
+        e.outsidePort === dstPort &&
+        e.remoteIp === pkt.src,
+    );
+    if (!entry) return null;
+    const moved = withPort(pkt, entry.insidePort, true);
+    return { ...moved, dst: entry.insideIp } as Ipv4Packet;
   }
 
   /** Which port serves `dst`, and the next hop to ARP for. */
