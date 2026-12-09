@@ -9,11 +9,23 @@
  *
  * This module is pure TypeScript and DOM-free, like `src/core/**`.
  */
+import { DEVICE_KINDS, isDeviceKind } from "../core/types";
 import type { DeviceKind, EndpointRef } from "../core/types";
 
 export interface LabDoc {
   schema: "netlab/1";
-  meta: { title: string; author?: string; difficulty?: 1 | 2 | 3 | 4 | 5; tags?: string[] };
+  meta: {
+    title: string;
+    author?: string;
+    difficulty?: 1 | 2 | 3 | 4 | 5;
+    tags?: string[];
+    /**
+     * The lab format minor version the document was written against
+     * (add-only evolution of `netlab/1`). Optional; readers use it to
+     * warn on newer documents rather than fail them.
+     */
+    formatVersion?: number;
+  };
   topology: {
     devices: { id: string; kind: DeviceKind; cell: [number, number]; rot?: 0 | 90 | 180 | 270 }[];
     links: { a: EndpointRef; b: EndpointRef }[];
@@ -73,18 +85,14 @@ export class LabValidationError extends Error {
 }
 
 const SCHEMA_ID = "netlab/1";
+/**
+ * Upper bound on a lab document's JSON size (characters). A community lab
+ * must never be able to hang the parser or exhaust memory; real labs are
+ * a few tens of KB, so 1 MiB is generous.
+ */
+export const MAX_LAB_CHARS = 1_048_576;
 const CHECK_TYPES = ["connectivity", "config-match", "state"] as const;
 const CHECK_OPS = ["eq", "contains", "matches", "exists", "gte"] as const;
-const DEVICE_KINDS = [
-  "pc",
-  "switch",
-  "router",
-  "firewall",
-  "ap",
-  "server",
-  "cloud",
-  "laptop",
-] as const;
 const ROTATIONS = [0, 90, 180, 270] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -112,6 +120,11 @@ function describeValue(value: unknown): string {
  * never partially loaded.
  */
 export function parseLab(json: unknown): LabDoc {
+  if (typeof json === "string" && json.length > MAX_LAB_CHARS) {
+    throw new LabValidationError([
+      `lab: document exceeds the ${MAX_LAB_CHARS}-character limit (${json.length})`,
+    ]);
+  }
   if (!isRecord(json)) {
     throw new LabValidationError(["lab: must be a JSON object"]);
   }
@@ -152,6 +165,12 @@ function validateMeta(value: unknown, errors: string[]): void {
       errors.push(`meta.tags: must be an array of strings${describeValue(value.tags)}`);
     }
   }
+  if (value.formatVersion !== undefined) {
+    const v = value.formatVersion;
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+      errors.push(`meta.formatVersion: must be a positive integer${describeValue(v)}`);
+    }
+  }
 }
 
 function validateTopology(value: unknown, errors: string[]): Set<string> {
@@ -177,9 +196,9 @@ function validateTopology(value: unknown, errors: string[]): Set<string> {
       } else {
         deviceIds.add(device.id);
       }
-      if (!DEVICE_KINDS.includes(device.kind as DeviceKind)) {
+      if (!isDeviceKind(device.kind)) {
         errors.push(
-          `${p}.kind: must be "pc", "switch", or "router"${describeValue(device.kind)}`,
+          `${p}.kind: must be one of ${DEVICE_KINDS.map((k) => `"${k}"`).join(", ")}${describeValue(device.kind)}`,
         );
       }
       const cell = device.cell;

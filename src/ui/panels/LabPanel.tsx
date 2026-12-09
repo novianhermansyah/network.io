@@ -7,6 +7,8 @@ import { defaultStore } from "../state/topologyStore";
 import { viewStore } from "../viewState";
 import { LabFileButtons } from "./LabFileButtons";
 import { LabSamplePicker } from "./LabSamplePicker";
+import { LabUrlImport } from "./LabUrlImport";
+import { LabRegistry } from "./LabRegistry";
 
 const styles: Record<string, CSSProperties> = {
   box: {
@@ -171,6 +173,9 @@ export function LabPanel() {
         <p style={styles.placeholder}>{t("lab.run.empty")}</p>
         <LabSamplePicker />
         <LabFileButtons getDoc={() => null} onImported={importDoc} />
+        <p style={styles.placeholder}>{t("lab.external.heading")}</p>
+        <LabUrlImport onImported={importDoc} />
+        <LabRegistry onImported={importDoc} />
       </div>
     );
   }
@@ -268,6 +273,9 @@ export function LabPanel() {
       </div>
       <LabSamplePicker />
       <LabFileButtons getDoc={() => labDoc} onImported={importDoc} />
+      <p style={styles.placeholder}>{t("lab.external.heading")}</p>
+      <LabUrlImport onImported={importDoc} />
+      <LabRegistry onImported={importDoc} />
       <details style={styles.logs}>
         <summary style={styles.logsSummary}>{t("lab.run.engineLog")}</summary>
         <pre style={styles.logsBox}>{labLogs.join("\n")}</pre>

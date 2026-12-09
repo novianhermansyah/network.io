@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { t } from "../../i18n";
-import { LabValidationError, parseLab } from "../../lab/schema";
+import { MAX_LAB_CHARS, LabValidationError, parseLab } from "../../lab/schema";
 import type { LabDoc } from "../../lab/schema";
 
 const styles: Record<string, CSSProperties> = {
@@ -86,6 +86,14 @@ export function LabFileButtons({ getDoc, onImported }: LabFileButtonsProps) {
 
   const importFile = async (file: File) => {
     setErrors([]);
+    // Size guard BEFORE reading: a community lab must never be able to
+    // balloon memory (a 200 MiB "lab.json" is not a lab).
+    if (file.size > MAX_LAB_CHARS) {
+      setErrors([
+        `${t("lab.file.tooLarge")} (${file.size} > ${MAX_LAB_CHARS} characters)`,
+      ]);
+      return;
+    }
     try {
       const text = await file.text();
       let json: unknown;

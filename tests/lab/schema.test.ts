@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LabValidationError, parseLab } from "../../src/lab/schema";
+import { MAX_LAB_CHARS, LabValidationError, parseLab } from "../../src/lab/schema";
 
 /** A minimal valid netlab/1 document (meta + 2 devices + 1 link + 1 objective). */
 function minimalLab(): Record<string, any> {
@@ -35,6 +35,8 @@ function expectValidationError(lab: unknown): LabValidationError {
   throw new Error("expected parseLab to throw LabValidationError, but it returned");
 }
 
+const NL = String.fromCharCode(10);
+
 describe("parseLab", () => {
   it("parses a minimal valid lab", () => {
     const raw = minimalLab();
@@ -49,6 +51,39 @@ describe("parseLab", () => {
     expect(doc.topology.links[0].a).toEqual({ deviceId: "pc-a", port: "eth0" });
     expect(doc.objectives).toHaveLength(1);
     expect(doc.objectives[0].check).toEqual({ type: "connectivity", from: "pc-a", to: "sw1" });
+  });
+
+  it("accepts an optional meta.formatVersion", () => {
+    const raw = minimalLab();
+    raw.meta.formatVersion = 2;
+    expect(parseLab(raw).meta.formatVersion).toBe(2);
+    // Absent is fine — the field is strictly add-only.
+    expect(parseLab(minimalLab()).meta.formatVersion).toBeUndefined();
+  });
+
+  it("rejects a malformed meta.formatVersion", () => {
+    for (const bad of [0, -1, 1.5, "2", null]) {
+      const raw = minimalLab();
+      raw.meta.formatVersion = bad;
+      const err = expectValidationError(raw);
+      expect(err.errors.join(NL)).toContain("meta.formatVersion");
+    }
+  });
+
+  it("names every supported device kind in the kind error", () => {
+    const raw = minimalLab();
+    raw.topology.devices[0].kind = "toaster";
+    const err = expectValidationError(raw);
+    const msg = err.errors.join(NL);
+    for (const kind of ["pc", "switch", "router", "firewall", "ap", "server", "cloud", "laptop"]) {
+      expect(msg).toContain(`"${kind}"`);
+    }
+    expect(msg).not.toContain('must be "pc", "switch", or "router"');
+  });
+
+  it("rejects an oversized lab document string", () => {
+    const err = expectValidationError("x".repeat(MAX_LAB_CHARS + 1));
+    expect(err.errors[0]).toContain(String(MAX_LAB_CHARS));
   });
 
   it("parses a lab with every optional field", () => {

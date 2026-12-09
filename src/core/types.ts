@@ -14,16 +14,31 @@ export type Ipv4Prefix = string;
 /** Identifier of a port on a device. */
 export type PortId = string;
 
-/** Kinds of device the simulator models. */
-export type DeviceKind =
-  | "pc"
-  | "switch"
-  | "router"
-  | "firewall"
-  | "ap"
-  | "server"
-  | "cloud"
-  | "laptop";
+/**
+ * Every kind of device the simulator models, as a runtime tuple — the
+ * SINGLE source of truth for "which kinds exist". `DeviceKind` derives
+ * from it (the union and the tuple can never diverge), the lab-file
+ * validator iterates it, and error messages join it: adding a kind here
+ * reaches every consumer at once.
+ */
+export const DEVICE_KINDS = [
+  "pc",
+  "switch",
+  "router",
+  "firewall",
+  "ap",
+  "server",
+  "cloud",
+  "laptop",
+] as const;
+
+/** Kinds of device the simulator models (derived from `DEVICE_KINDS`). */
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+
+/** `true` when `value` is one of `DEVICE_KINDS`. */
+export function isDeviceKind(value: unknown): value is DeviceKind {
+  return (DEVICE_KINDS as readonly string[]).includes(value as string);
+}
 
 /** One specific port on one specific device. */
 export interface EndpointRef {

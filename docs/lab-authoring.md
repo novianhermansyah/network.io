@@ -263,9 +263,92 @@ Validation failure throws `LabValidationError` listing **every** problem
 in one pass — a document is never partially loaded. The import button
 shows those errors verbatim.
 
+Documents are also size-bounded: `MAX_LAB_CHARS` (1 MiB) caps the import
+button before it reads a file, and `parseLab` rejects an oversized raw
+string. `meta.formatVersion` (optional, positive integer) records which
+minor format revision a document was written against so future readers
+can warn instead of fail on newer documents — it is validated but has
+no behaviour today.
+
 On lab start, `initialConfig` lines run in order per device; any output
 on a line is surfaced as that device's config error — a clean lab boots
 with none.
+
+## Sharing labs with others (external labs)
+
+Lab files are self-contained, so sharing one is sharing JSON. What
+already works today:
+
+- **A file**: send `my-lab.json`; the recipient uses **Import lab JSON**
+  in the Lab tab. The file is validated before it loads, and nothing
+  runs until the user chooses it.
+- **A gist / static host**: the same JSON served at any URL is the same
+  lab. The recipient downloads it and imports it — no server code.
+- **Permalinks**: every lab is deterministic, so the same document always
+  boots the same world.
+
+What a lab file may contain, and what it must never assume:
+
+- **Topology and `initialConfig` only.** `initialConfig` is a list of CLI
+  lines, so it can only configure the lab's own devices through the same
+  commands a learner could type. There is no hook for running arbitrary
+  script, reading storage, or making network calls.
+- **Only the eight device kinds** in `DEVICE_KINDS` (`pc`, `switch`,
+  `router`, `firewall`, `ap`, `server`, `cloud`, `laptop`) — the error
+  message enumerates them, so a future reader always sees the real list.
+- **No hidden answers.** Checks read configuration/state only; hints are
+  plain text under `hints`.
+
+### Loading from a URL
+
+The Lab tab's **Load from URL** accepts any `http(s)` link to a
+`netlab/1` document (a gist raw link, a static host, a CDN). The body
+goes through the exact same checks as a file import — size guard first
+(`MAX_LAB_CHARS`), then `parseLab`. A URL import has no registry pin, so
+the panel shows the body's SHA-256 and labels the lab **unverified**:
+compare that hash against a registry entry before trusting it long-term.
+
+### Registries (`netlabs-registry/1`)
+
+Anyone can host a registry: a static JSON file listing labs. The Lab
+tab's **Browse registry** takes its URL, lists the entries, and loads
+one on click. Shape:
+
+```json
+{
+  "schema": "netlabs-registry/1",
+  "labs": [
+    {
+      "id": "vlan-basics",
+      "title": "VLAN basics",
+      "url": "./labs/vlan-basics.json",
+      "sha256": "…64 lowercase hex characters…",
+      "author": "…",
+      "formatVersion": 1,
+      "tags": ["vlan"]
+    }
+  ]
+}
+```
+
+- `url` is absolute, or relative to the registry's own URL.
+- `sha256`, when present, is enforced: the fetched bytes must hash to it
+  or the lab is refused (`integrity check failed`). Entries without it
+  load but are labelled **unpinned** — shown, never hidden.
+- The registry is validated in one pass (wrong schema id, duplicate ids,
+  malformed entries all reported together).
+
+A registry is a discovery aid, not a trust anchor: whoever hosts it can
+change the `sha256` at will. Pin entries you care about in a registry you
+control, and compare hashes across sources when in doubt.
+
+### Trusting a lab you did not write
+
+Import is a deliberate, local action: nothing downloads or runs a lab on
+its own. When you import someone else's file, skim it first — the whole
+document is human-readable JSON, and the sections above are the complete
+list of what it can do. A lab can *instruct* a learner to type anything;
+it can only *execute* `initialConfig` CLI lines against its own devices.
 
 ## Grading and probe side effects
 
