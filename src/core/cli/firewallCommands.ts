@@ -1,4 +1,5 @@
 import type { Firewall, FirewallRule } from "../devices/firewall";
+import { parsePort } from "../frame";
 import { CliEngine } from "./engine";
 import type { CommandDef } from "./registry";
 import { isIpv4, isPrefix } from "./validators";
@@ -31,7 +32,9 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
   ): string | void {
     if (currentAcl === null) return ERR_NOMATCH;
     const proto = args.proto;
-    if (proto !== "ip" && proto !== "icmp") return ERR_NOMATCH;
+    if (proto !== "ip" && proto !== "icmp" && proto !== "tcp" && proto !== "udp") {
+      return ERR_NOMATCH;
+    }
     const source = normPrefix(args.src);
     const destination = normPrefix(args.dst);
     if (source === null || destination === null) return ERR_NOMATCH;
@@ -41,6 +44,12 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
       source,
       destination,
     };
+    // `eq <port>` suffix restricts tcp/udp rules to a destination port.
+    if (args.op === "eq" && (proto === "tcp" || proto === "udp")) {
+      const port = parsePort(args.dport ?? "");
+      if (port === null) return ERR_NOMATCH;
+      rule.dport = port;
+    }
     fw.addRule(currentAcl, rule);
   }
 
@@ -119,6 +128,18 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
       run: (args) => addRule("deny", args),
     },
     {
+      pattern: "permit port <proto> <src> <dst> <dport>",
+      modes: ["config"],
+      help: "Append a port-restricted permit rule",
+      run: (args) => addRule("permit", { ...args, op: "eq" }),
+    },
+    {
+      pattern: "deny port <proto> <src> <dst> <dport>",
+      modes: ["config"],
+      help: "Append a port-restricted deny rule",
+      run: (args) => addRule("deny", { ...args, op: "eq" }),
+    },
+    {
       pattern: "show access-lists",
       modes: ["user", "privileged"],
       help: "Show configured ACLs",
@@ -129,7 +150,9 @@ export function makeFirewallCli(fw: Firewall): CliEngine {
         return names
           .map((name) => {
             const rules = st.acls[name].rules.map(
-              (r) => `${r.action} ${r.protocol} ${r.source} ${r.destination}`,
+              (r) =>
+                `${r.action} ${r.protocol} ${r.source} ${r.destination}` +
+                (r.dport !== undefined ? ` eq ${r.dport}` : ""),
             );
             return `${name}:\n${rules.join("\n")}`;
           })

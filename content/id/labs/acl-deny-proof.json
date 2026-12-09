@@ -1,0 +1,163 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Buktikan ACL Deny Bekerja",
+    "description": "Aturan deny di firewall hanya sekuat trafik yang dihentikannya. Blokir klien web privat agar tidak menjangkau server luar di TCP 80, lalu buktikan: probe gagal DAN counter deny ACL bergerak.",
+    "difficulty": 4,
+    "tags": [
+      "acl",
+      "firewall",
+      "tcp",
+      "security"
+    ]
+  },
+  "topology": {
+    "devices": [
+      {
+        "id": "PC1",
+        "kind": "pc",
+        "cell": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "FW1",
+        "kind": "firewall",
+        "cell": [
+          1,
+          0
+        ]
+      },
+      {
+        "id": "SRV1",
+        "kind": "server",
+        "cell": [
+          2,
+          0
+        ]
+      }
+    ],
+    "links": [
+      {
+        "a": {
+          "deviceId": "PC1",
+          "port": "Eth0"
+        },
+        "b": {
+          "deviceId": "FW1",
+          "port": "Gi0/0"
+        }
+      },
+      {
+        "a": {
+          "deviceId": "FW1",
+          "port": "Gi0/1"
+        },
+        "b": {
+          "deviceId": "SRV1",
+          "port": "Eth0"
+        }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": [
+      "ip address 10.0.0.10 255.255.255.0",
+      "ip default-gateway 10.0.0.1"
+    ],
+    "FW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.0.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 203.0.113.1 255.255.255.0",
+      "end"
+    ],
+    "SRV1": [
+      "ip address 203.0.113.10 255.255.255.0",
+      "ip default-gateway 203.0.113.1",
+      "service http on"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "acl-created",
+      "title": "Buat ACL",
+      "text": "Di FW1 (enable, lalu configure terminal):\n\nip access-list extended NOWEB\n\nList baru masih kosong — objective berikutnya mengisi aturannya.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.NOWEB.rules",
+        "op": "exists"
+      }
+    },
+    {
+      "id": "deny-tcp-80",
+      "title": "Tolak port web",
+      "text": "Masih di dalam `ip access-list extended NOWEB` pada FW1:\n\ndeny port tcp 10.0.0.0/24 any 80\n\nBentuk `port` menambah pencocokan port tujuan: hanya port 80 dari subnet inside yang diblokir.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.NOWEB.rules",
+        "op": "contains",
+        "value": {
+          "action": "deny",
+          "protocol": "tcp",
+          "source": "10.0.0.0/24",
+          "destination": "any",
+          "dport": 80
+        }
+      }
+    },
+    {
+      "id": "acl-bound",
+      "title": "Ikat ACL inbound di port LAN",
+      "text": "Ikat NOWEB ke interface inside. Masih di FW1:\n\ninterface Gi0/0\nip access-group NOWEB in",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/0].inAcl",
+        "op": "eq",
+        "value": "NOWEB"
+      }
+    },
+    {
+      "id": "probe-blocked",
+      "title": "Buktikan probe diblokir",
+      "text": "Sekarang PC1 harus tidak bisa membuka TCP 80 ke server. Cek dari PC1:\n\nconnect 203.0.113.10 80\n\nProbe harus timeout.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1",
+        "proto": "tcp",
+        "port": 80,
+        "expect": "fail"
+      }
+    },
+    {
+      "id": "counters-moved",
+      "title": "Counter deny bergerak",
+      "text": "Terakhir, buktikan firewall benar-benar menyaring (bukan sekadar server mati). Counter deny ACL harus lebih besar dari nol:\n\nshow access-lists counters",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.NOWEB.deny",
+        "op": "gte",
+        "value": 1
+      }
+    }
+  ],
+  "hints": [
+    {
+      "for": "deny-tcp-80",
+      "text": "Bentuk `port`: `deny port tcp <src> <dst> <port>`."
+    },
+    {
+      "for": "probe-blocked",
+      "text": "`connect <ip> <port>` menjalankan probe TCP sungguhan; [timed out] adalah hasil terblokir."
+    }
+  ]
+}

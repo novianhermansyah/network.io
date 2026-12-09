@@ -42,6 +42,12 @@ export type LabCheck =
       proto?: "icmp" | "tcp" | "udp";
       /** Destination port for tcp/udp probes (required then, ignored for icmp). */
       port?: number;
+      /**
+       * `"pass"` (default) or `"fail"`: a fail-check passes only when the
+       * probe does NOT succeed (blocked traffic), so a lab can prove a
+       * deny rule actually bites.
+       */
+      expect?: "pass" | "fail";
     }
   | {
       type: "config-match";
@@ -327,6 +333,15 @@ function validateCheck(
       }
     } else if (proto === "icmp" && value.port !== undefined) {
       errors.push(`${p}.port: only meaningful for "tcp"/"udp" checks`);
+    }
+    if (
+      value.expect !== undefined &&
+      value.expect !== "pass" &&
+      value.expect !== "fail"
+    ) {
+      errors.push(
+        `${p}.expect: must be "pass" or "fail"${describeValue(value.expect)}`,
+      );
     }
     return;
   }

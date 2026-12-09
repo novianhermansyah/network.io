@@ -47,6 +47,10 @@
     "nat-overload": {
       "topic": "NAT & Edge",
       "description": "Overload one public address with PAT: mark inside/outside, then prove a private client reaches an outside server."
+    },
+    "acl-deny-proof": {
+      "topic": "Firewall & Security",
+      "description": "Block TCP 80 from an inside subnet with a port-restricted ACL, then prove it with a failing probe and a moving deny counter."
     }
   }
 }

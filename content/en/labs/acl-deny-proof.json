@@ -1,0 +1,119 @@
+{
+  "schema": "netlab/1",
+  "meta": {
+    "title": "Prove a Deny ACL Works",
+    "description": "A firewall's deny rule is only as real as the traffic it stops. Block a private web client from reaching an outside server on TCP 80, then prove it: the probe fails AND the ACL's deny counter moves.",
+    "difficulty": 4,
+    "tags": ["acl", "firewall", "tcp", "security"]
+  },
+  "topology": {
+    "devices": [
+      { "id": "PC1", "kind": "pc", "cell": [0, 0] },
+      { "id": "FW1", "kind": "firewall", "cell": [1, 0] },
+      { "id": "SRV1", "kind": "server", "cell": [2, 0] }
+    ],
+    "links": [
+      {
+        "a": { "deviceId": "PC1", "port": "Eth0" },
+        "b": { "deviceId": "FW1", "port": "Gi0/0" }
+      },
+      {
+        "a": { "deviceId": "FW1", "port": "Gi0/1" },
+        "b": { "deviceId": "SRV1", "port": "Eth0" }
+      }
+    ]
+  },
+  "initialConfig": {
+    "PC1": [
+      "ip address 10.0.0.10 255.255.255.0",
+      "ip default-gateway 10.0.0.1"
+    ],
+    "FW1": [
+      "enable",
+      "configure terminal",
+      "interface Gi0/0",
+      "ip address 10.0.0.1 255.255.255.0",
+      "exit",
+      "interface Gi0/1",
+      "ip address 203.0.113.1 255.255.255.0",
+      "end"
+    ],
+    "SRV1": [
+      "ip address 203.0.113.10 255.255.255.0",
+      "ip default-gateway 203.0.113.1",
+      "service http on"
+    ]
+  },
+  "objectives": [
+    {
+      "id": "acl-created",
+      "title": "Create the ACL",
+      "text": "On FW1 (enable, then configure terminal):\n\nip access-list extended NOWEB\n\nThe new list is empty — the next objective adds the rule.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.NOWEB.rules",
+        "op": "exists"
+      }
+    },
+    {
+      "id": "deny-tcp-80",
+      "title": "Deny the web port",
+      "text": "Still inside `ip access-list extended NOWEB` on FW1:\n\ndeny port tcp 10.0.0.0/24 any 80\n\nThe `port` form adds a destination-port match: only port 80 from\nthe inside subnet is blocked.",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.NOWEB.rules",
+        "op": "contains",
+        "value": {
+          "action": "deny",
+          "protocol": "tcp",
+          "source": "10.0.0.0/24",
+          "destination": "any",
+          "dport": 80
+        }
+      }
+    },
+    {
+      "id": "acl-bound",
+      "title": "Bind the ACL inbound on the LAN port",
+      "text": "Bind NOWEB to the inside interface. Still on FW1:\n\ninterface Gi0/0\nip access-group NOWEB in",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "interfaces[Gi0/0].inAcl",
+        "op": "eq",
+        "value": "NOWEB"
+      }
+    },
+    {
+      "id": "probe-blocked",
+      "title": "Prove the probe is blocked",
+      "text": "Now PC1 must be unable to open TCP 80 to the server. Check from\nPC1:\n\nconnect 203.0.113.10 80\n\nThe probe must time out.",
+      "check": {
+        "type": "connectivity",
+        "from": "PC1",
+        "to": "SRV1",
+        "proto": "tcp",
+        "port": 80,
+        "expect": "fail"
+      }
+    },
+    {
+      "id": "counters-moved",
+      "title": "The deny counter moved",
+      "text": "Finally, prove the firewall actually did the filtering (not just\nthat the server was down). The ACL's deny counter must be greater\nthan zero:\n\nshow access-lists counters",
+      "check": {
+        "type": "state",
+        "device": "FW1",
+        "path": "acls.NOWEB.deny",
+        "op": "gte",
+        "value": 1
+      }
+    }
+  ],
+  "hints": [
+    { "for": "deny-tcp-80", "text": "The `port` form: `deny port tcp <src> <dst> <port>`." },
+    { "for": "probe-blocked", "text": "`connect <ip> <port>` runs a real TCP probe; [timed out] is the blocked verdict." }
+  ]
+}

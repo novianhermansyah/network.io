@@ -1,6 +1,8 @@
 import type { Pc, PcState } from "../devices/pc";
 import { PING_COUNT, PING_INTERVAL_MS, PING_TIMEOUT_MS } from "../devices/pc";
+import { PROBE_TIMEOUT_MS } from "../net/transport";
 import { CliEngine } from "./engine";
+import { formatConnect } from "./formatConnect";
 import { formatPing } from "./formatPing";
 import type { CommandDef } from "./registry";
 import { isIpv4 } from "./validators";
@@ -52,6 +54,45 @@ export function pcCommands(pc: Pc): CommandDef[] {
       help: "Set the default gateway",
       run: (args) => {
         pc.setGateway(args.ip);
+      },
+    },
+    {
+      pattern: "connect <ip> <port>",
+      modes: ["user"],
+      help: "Open a TCP probe to a host port",
+      run: (args, ctx) => {
+        if (!isIpv4(args.ip)) return ERR_NOMATCH;
+        const port = Number(args.port);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) return ERR_NOMATCH;
+        const handle = pc.probeTransport("tcp", args.ip, port);
+        ctx.advance(PROBE_TIMEOUT_MS);
+        return formatConnect("tcp", args.ip, port, handle.outcome);
+      },
+    },
+    {
+      pattern: "connect tcp <ip> <port>",
+      modes: ["user"],
+      help: "Open a TCP probe to a host port",
+      run: (args, ctx) => {
+        if (!isIpv4(args.ip)) return ERR_NOMATCH;
+        const port = Number(args.port);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) return ERR_NOMATCH;
+        const handle = pc.probeTransport("tcp", args.ip, port);
+        ctx.advance(PROBE_TIMEOUT_MS);
+        return formatConnect("tcp", args.ip, port, handle.outcome);
+      },
+    },
+    {
+      pattern: "connect udp <ip> <port>",
+      modes: ["user"],
+      help: "Open a UDP probe to a host port",
+      run: (args, ctx) => {
+        if (!isIpv4(args.ip)) return ERR_NOMATCH;
+        const port = Number(args.port);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) return ERR_NOMATCH;
+        const handle = pc.probeTransport("udp", args.ip, port);
+        ctx.advance(PROBE_TIMEOUT_MS);
+        return formatConnect("udp", args.ip, port, handle.outcome);
       },
     },
     {

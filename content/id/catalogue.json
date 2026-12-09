@@ -47,6 +47,10 @@
     "nat-overload": {
       "topic": "NAT & Tepi Jaringan",
       "description": "Overload satu alamat publik dengan PAT: tandai inside/outside, lalu buktikan klien privat menjangkau server luar."
+    },
+    "acl-deny-proof": {
+      "topic": "Firewall & Keamanan",
+      "description": "Blokir TCP 80 dari subnet inside dengan ACL berbasis port, lalu buktikan dengan probe yang gagal dan counter deny yang bergerak."
     }
   }
 }

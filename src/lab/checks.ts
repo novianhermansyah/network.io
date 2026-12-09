@@ -180,8 +180,29 @@ function evaluateConnectivity(
     to: string;
     proto?: "icmp" | "tcp" | "udp";
     port?: number;
+    expect?: "pass" | "fail";
   },
 ): CheckResult {
+  // A fail-check inverts the verdict of the underlying probe.
+  if (check.expect === "fail") {
+    if (check.proto === "tcp" || check.proto === "udp") {
+      const inner = evaluateTransport(
+        host,
+        check.from,
+        check.to,
+        check.proto,
+        check.port ?? 0,
+      );
+      return {
+        pass: !inner.pass,
+        detail: `expected FAIL: ${inner.detail}`,
+      };
+    }
+    return {
+      pass: false,
+      detail: "expect \"fail\" is only supported for tcp/udp probes",
+    };
+  }
   if (check.proto === "tcp" || check.proto === "udp") {
     return evaluateTransport(host, check.from, check.to, check.proto, check.port ?? 0);
   }

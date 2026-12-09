@@ -134,10 +134,10 @@ describe("content loaders", () => {
 
     // Real shipped labs under content/en/labs/ load and validate via getSampleLabs.
     const realEn = getSampleLabs("en");
-    expect(realEn).toHaveLength(12);
+    expect(realEn).toHaveLength(13);
     expect(realEn).toEqual(SAMPLE_LABS);
     // Every shipped lab has an `id` twin, so `id` resolves all too.
-    expect(getSampleLabs("id")).toHaveLength(12);
+    expect(getSampleLabs("id")).toHaveLength(13);
 
     // Historical sample order (index-based picker selection depends on it):
     // success-criterion, vlan-basics, static-routing first, then the newer
@@ -146,6 +146,7 @@ describe("content loaders", () => {
       "Inter-VLAN Routing with Router-on-a-Stick",
       "VLAN Basics: PC-to-PC Connectivity",
       "Static Routing Between Two LANs",
+      "Prove a Deny ACL Works",
       "Automatic Addressing with DHCP",
       "Protect a Server with a Firewall",
       "Host Addressing and the Default Gateway",
@@ -162,6 +163,7 @@ describe("content loaders", () => {
       "Routing Antar-VLAN dengan Router-on-a-Stick",
       "Dasar VLAN: Konektivitas Antar-PC",
       "Rute Statis Antara Dua LAN",
+      "Buktikan ACL Deny Bekerja",
       "Pengalamatan Otomatis dengan DHCP",
       "Lindungi Server dengan Firewall",
       "Pengalamatan Host dan Default Gateway",

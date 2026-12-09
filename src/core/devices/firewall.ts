@@ -31,12 +31,18 @@ import type { Router } from "./router";
 
 const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
 
-/** One extended ACL rule. `source`/`destination` are prefixes or "any". */
+/**
+ * One extended ACL rule. `source`/`destination` are prefixes or "any".
+ * `dport` (P5) restricts a tcp/udp rule to one destination port — the
+ * `eq <port>` suffix of IOS extended ACL syntax.
+ */
 export interface FirewallRule {
   action: "permit" | "deny";
-  protocol: "ip" | "icmp";
+  protocol: "ip" | "icmp" | "tcp" | "udp";
   source: string;
   destination: string;
+  /** Destination port match (tcp/udp rules only). */
+  dport?: number;
 }
 
 /** JSON-serializable snapshot of a firewall's state. */
@@ -144,6 +150,11 @@ function prefixMask(len: number): Ipv4 {
 /** Whether `rule` matches one packet. */
 function ruleMatches(rule: FirewallRule, pkt: Ipv4Packet): boolean {
   if (rule.protocol !== "ip" && rule.protocol !== pkt.proto) return false;
+  if (rule.dport !== undefined) {
+    // A port-specific rule only speaks to tcp/udp traffic.
+    if (pkt.proto === "icmp") return false;
+    if (pkt.payload.dstPort !== rule.dport) return false;
+  }
   return matchesPrefix(pkt.src, rule.source) && matchesPrefix(pkt.dst, rule.destination);
 }
 
