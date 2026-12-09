@@ -2,6 +2,7 @@ import type { DeviceContext, DeviceModel } from "./device";
 import { EventQueue } from "./events";
 import type { EthernetFrame } from "./frame";
 import { Link } from "./link";
+import { FrameTracer, makeTraceEntry } from "./net/trace";
 import type { EndpointRef, PortId } from "./types";
 
 /** Upper bound on events processed by a single advance()/drain() call. */
@@ -16,7 +17,40 @@ export class SimulationEngine {
   private readonly devices = new Map<string, DeviceModel>();
   private readonly linksByEndpoint = new Map<string, Link>();
   private readonly logs: string[] = [];
+  /** Bounded log of every link delivery (the packet-trace source). */
+  private readonly tracer = new FrameTracer();
   private t = 0;
+
+  /** The engine's frame tracer (a fresh one per engine instance). */
+  get trace(): FrameTracer {
+    return this.tracer;
+  }
+
+  /**
+   * Advance the clock by exactly one scheduled event — the "send next
+   * packet" step. Runs the earliest event only (no cascading advance),
+   * so a learner can watch delivery happen one link at a time. When the
+   * queue is empty this is a no-op that returns false.
+   */
+  step(): boolean {
+    const next = this.queue.next();
+    if (next === undefined) return false;
+    if (next.time > this.t) this.t = next.time;
+    next.run();
+    return true;
+  }
+
+  /** The time the next pending event would fire at, or null when idle. */
+  nextEventTime(): number | null {
+    const t = this.queue.nextTime;
+    return t === undefined ? null : t;
+  }
+
+  /** How many scheduled events remain in the queue. */
+  get pendingEvents(): number {
+    return this.queue.size;
+  }
+
 
   /** Register `d` and attach its DeviceContext. Throws on duplicate ids. */
   addDevice(d: DeviceModel): void {
@@ -54,6 +88,9 @@ export class SimulationEngine {
       schedule: (time, run) => this.queue.schedule(time, run),
       deviceFor: (ref) => this.devices.get(ref.deviceId),
       log: (msg) => this.log(msg),
+      trace: (from, to, frame, time) => {
+        this.tracer.record(makeTraceEntry(frame, from, to, time));
+      },
     });
     this.linksByEndpoint.set(keyA, link);
     this.linksByEndpoint.set(keyB, link);

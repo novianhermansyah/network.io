@@ -4,6 +4,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { useStore } from "zustand";
+import type { TraceEntry } from "../../core/net/trace";
 import type { SimSnapshot } from "../../core/snapshot";
 import type { DeviceKind, EndpointRef } from "../../core/types";
 import { defaultStore, type DeviceEntry } from "../state/topologyStore";
@@ -168,6 +169,8 @@ function SceneContents({
   const snapshot = useStore(defaultStore, (s) => s.snapshot);
   const selectedId = useStore(defaultStore, (s) => s.selectedId);
   const pendingPort = useStore(defaultStore, (s) => s.pendingPort);
+  const selectedTrace = useStore(defaultStore, (s) => s.selectedTrace);
+  const trace = useStore(defaultStore, (s) => s.trace);
   const select = useStore(defaultStore, (s) => s.select);
   const moveDevice = useStore(defaultStore, (s) => s.moveDevice);
   const connect = useStore(defaultStore, (s) => s.connect);
@@ -356,6 +359,24 @@ function SceneContents({
       selectedCable.port === c.a.port) ||
       (selectedCable.deviceId === c.b.deviceId &&
         selectedCable.port === c.b.port));
+
+  /**
+   * The delivery the inspector selected, matched to its physical cable.
+   * A trace entry names the two ports the frame crossed, so the cable
+   * lights up whichever direction the delivery ran.
+   */
+  const tracedEntry: TraceEntry | null =
+    selectedTrace !== null ? (trace[selectedTrace] ?? null) : null;
+  const cableIsTraced = (c: CableEntry) =>
+    tracedEntry !== null &&
+    ((tracedEntry.from.deviceId === c.a.deviceId &&
+      tracedEntry.from.port === c.a.port &&
+      tracedEntry.to.deviceId === c.b.deviceId &&
+      tracedEntry.to.port === c.b.port) ||
+      (tracedEntry.from.deviceId === c.b.deviceId &&
+        tracedEntry.from.port === c.b.port &&
+        tracedEntry.to.deviceId === c.a.deviceId &&
+        tracedEntry.to.port === c.a.port));
 
   function clearSelection(): void {
     setSelectedCable(null);
@@ -567,6 +588,7 @@ function SceneContents({
             start={start}
             end={end}
             selected={cableIsSelected(c)}
+            traced={cableIsTraced(c)}
             onSelect={() => {
               setSelectedCable(c.a);
               select(null);

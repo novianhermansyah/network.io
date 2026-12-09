@@ -27,6 +27,7 @@ export const id = {
   "shell.cliConsole": "Konsol CLI",
   "shell.engineLog": "Log mesin",
   "shell.lab": "Lab",
+  "shell.packetInspector": "Inspektur paket",
 
   "home.greeting": "Selamat datang kembali,",
   "home.welcome": "Selamat datang",
@@ -72,6 +73,22 @@ export const id = {
   "panel.console": "Konsol",
   "panel.log": "Log",
   "panel.lab": "Lab",
+  "panel.packets": "Paket",
+
+  "packets.title": "Inspektur paket",
+  "packets.empty": "Belum ada frame. Kirim paket untuk melihatnya bergerak link per link.",
+  "packets.send": "Kirim paket berikutnya",
+  "packets.ping": "Ping",
+  "packets.pingSource": "Sumber ping",
+  "packets.pingTarget": "Alamat target ping",
+  "packets.pingNoHosts": "belum ada perangkat host",
+  "packets.refresh": "Muat ulang trace",
+  "packets.clear": "Bersihkan trace",
+  "packets.pending": "menunggu dijalankan",
+  "packets.frame": "Frame",
+  "packets.none": "Tidak ada frame yang tercatat di topologi ini.",
+  "packets.stepHint":
+    "Setiap langkah menjalankan event terjadwal berikutnya, sehingga satu pengiriman terjadi pada satu waktu. Pilih frame untuk menyalakan link-nya di scene dan minimap.",
 
   "lab.run": "Jalankan",
   "lab.author": "Buat",

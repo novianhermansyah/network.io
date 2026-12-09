@@ -9,6 +9,8 @@ interface CableMeshProps {
   selected?: boolean;
   /** Lightweight drag preview: no hitbox, no selection. */
   preview?: boolean;
+  /** The packet inspector's selected delivery runs over this cable. */
+  traced?: boolean;
   onSelect?: () => void;
 }
 
@@ -22,6 +24,7 @@ export function CableMesh({
   end,
   selected = false,
   preview = false,
+  traced = false,
   onSelect,
 }: CableMeshProps) {
   const curve = useMemo(() => {
@@ -39,7 +42,9 @@ export function CableMesh({
         <tubeGeometry args={[curve, 24, 0.03, 8, false]} />
         {/* Canvas-bound literals (three.js material): cable colors. */}
         <meshStandardMaterial
-          color={preview ? "#8a93a0" : selected ? "#4f8ff7" : "#111111"}
+          color={preview ? "#8a93a0" : traced ? "#22d3ee" : selected ? "#4f8ff7" : "#111111"}
+          emissive={traced ? "#22d3ee" : "#000000"}
+          emissiveIntensity={traced ? 0.8 : 0}
         />
       </mesh>
       {!preview && (

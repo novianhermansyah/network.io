@@ -28,6 +28,7 @@ import { LabPanel } from "./panels/LabPanel";
 import { PathsView } from "./PathsView";
 import { LessonView, resolveLessonPath } from "./LessonView";
 import { LogPanel } from "./panels/LogPanel";
+import { PacketInspector } from "./panels/PacketInspector";
 
 const NAV_ITEMS = [
   { labelKey: "nav.paths", view: "paths" },
@@ -38,6 +39,7 @@ const NAV_ITEMS = [
 const PANEL_TABS = [
   { id: "Device", labelKey: "panel.device" },
   { id: "Console", labelKey: "panel.console" },
+  { id: "Packets", labelKey: "panel.packets" },
   { id: "Log", labelKey: "panel.log" },
   { id: "Lab", labelKey: "panel.lab" },
 ] as const satisfies ReadonlyArray<{ id: string; labelKey: TKey }>;
@@ -418,6 +420,16 @@ function Workspace() {
           >
             <h2 style={styles.panelTitle}>{t("panel.device")}</h2>
             <DevicePanel />
+          </section>
+          <section
+            style={{
+              ...styles.panel,
+              display: panelTab === "Packets" ? "flex" : "none",
+            }}
+            aria-label={t("shell.packetInspector")}
+          >
+            <h2 style={styles.panelTitle}>{t("panel.packets")}</h2>
+            <PacketInspector />
           </section>
           <section
             style={{

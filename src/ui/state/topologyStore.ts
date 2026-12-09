@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
 import type { SimSnapshot } from "../../core/snapshot";
+import type { TraceEntry } from "../../core/net/trace";
 import type { DeviceKind, EndpointRef } from "../../core/types";
 import type { SimHost } from "../../core/worker/host";
 import type { WorkerRequest, WorkerResponse } from "../../core/worker/protocol";
@@ -48,6 +49,17 @@ export interface TopologyState {
    */
   labLogs: string[];
 
+  /**
+   * The packet-trace ring (P5): the engine's most recent link deliveries,
+   * newest last. The packet inspector lists these and highlights the
+   * selected one's link in the scene/minimap.
+   */
+  trace: TraceEntry[];
+  /** How many events are still pending ("more packets to send"). */
+  tracePending: number;
+  /** The trace entry currently highlighted in the scene, or null. */
+  selectedTrace: number | null;
+
   addDevice(kind: DeviceKind): string;
   removeDevice(id: string): void;
   moveDevice(id: string, cell: [number, number]): void;
@@ -75,6 +87,24 @@ export interface TopologyState {
   /** Step virtual time (`advance`) and merge the engine's response. */
   tick(ms: number): Promise<void>;
   refresh(): Promise<void>;
+
+  /**
+   * Run the engine's single next scheduled event and merge the deliveries
+   * it completed into `trace` (the inspector's "send next packet").
+   */
+  stepPacket(): Promise<void>;
+  /**
+   * Schedule a ping from `deviceId` toward `dst` WITHOUT draining the
+   * queue: the deliveries land in the engine's event queue, and each
+   * `stepPacket` runs exactly one of them.
+   */
+  sendPing(deviceId: string, dst: string): Promise<void>;
+  /** Re-read the trace ring without advancing the sim. */
+  refreshTrace(): Promise<void>;
+  /** Clear the trace ring (and the scene highlight). */
+  clearTrace(): Promise<void>;
+  /** Highlight one trace entry's link in the scene, or null to clear. */
+  selectTrace(index: number | null): void;
 
   /**
    * Load `doc` as the running lab: mirrors its topology into the UI
@@ -175,11 +205,75 @@ export function createTopologyStore(client: SimClient): TopologyStore {
           ...(deviceId !== undefined && res.prompt !== undefined
             ? { cliPrompts: { ...s.cliPrompts, [deviceId]: res.prompt } }
             : {}),
+          ...(res.trace !== undefined
+            ? { trace: res.trace.entries, tracePending: res.trace.pending }
+            : {}),
         }));
+        // A response that did not carry the trace (cli, advance, probe, the
+        // step delta) may still have appended deliveries, so re-read the
+        // ring. A `trace` response is already the fresh read — skip it.
+        if (res.trace === undefined) void flushTrace();
       } else {
         set((s) => ({ logs: [...s.logs, res.error] }));
       }
       if (!fromLab && labRunner) void queueLabOp(doRefresh);
+    }
+
+    /**
+     * The trace re-read currently in flight, or null, plus a dirty flag:
+     * a merge that lands WHILE a read is in flight marks the result stale,
+     * and the loop re-reads once more so no delivery is ever lost to
+     * coalescing (a mutation between send and response is exactly the race
+     * the flag closes).
+     */
+    let traceFlight: Promise<void> | null = null;
+    let traceDirty = false;
+
+    /** Re-read the full trace ring and merge it, sharing one in-flight call. */
+    function flushTrace(): Promise<void> {
+      if (traceFlight) {
+        traceDirty = true;
+        return traceFlight;
+      }
+      traceFlight = (async () => {
+        do {
+          traceDirty = false;
+          try {
+            const res = await client.request({ type: "trace" });
+            if (res.ok && res.trace) {
+              set((s) => {
+                // Selection is an index into the ring. Ring eviction shifts
+                // entries left, so keep the highlight only while the entry
+                // at that index is still the SAME delivery; any shift or
+                // truncation drops it rather than pointing at a neighbour.
+                const kept = s.selectedTrace;
+                const stillThere =
+                  kept !== null &&
+                  res.trace!.entries[kept] !== undefined &&
+                  s.trace[kept] !== undefined &&
+                  s.trace[kept].time === res.trace!.entries[kept].time &&
+                  s.trace[kept].from.deviceId ===
+                    res.trace!.entries[kept].from.deviceId &&
+                  s.trace[kept].from.port === res.trace!.entries[kept].from.port &&
+                  s.trace[kept].to.deviceId === res.trace!.entries[kept].to.deviceId &&
+                  s.trace[kept].to.port === res.trace!.entries[kept].to.port;
+                return {
+                  trace: res.trace!.entries,
+                  tracePending: res.trace!.pending,
+                  selectedTrace: stillThere ? kept : null,
+                };
+              });
+            } else if (!res.ok) {
+              set((s) => ({ logs: [...s.logs, res.error] }));
+            }
+          } catch (err) {
+            set((s) => ({ logs: [...s.logs, String(err)] }));
+          }
+        } while (traceDirty);
+      })().finally(() => {
+        traceFlight = null;
+      });
+      return traceFlight;
     }
 
     /**
@@ -331,6 +425,9 @@ export function createTopologyStore(client: SimClient): TopologyStore {
       labResults: [],
       lessonBindings: [],
       labLogs: [],
+      trace: [],
+      tracePending: 0,
+      selectedTrace: null,
 
       addDevice(kind) {
         counters[kind] += 1;
@@ -478,6 +575,49 @@ export function createTopologyStore(client: SimClient): TopologyStore {
         }
       },
 
+      async stepPacket() {
+        try {
+          const res = await client.request({ type: "step" });
+          merge(res);
+          // `merge` re-reads the ring; await that so the caller sees the
+          // delivery it just triggered, not the pre-step list.
+          await flushTrace();
+        } catch (err) {
+          set((s) => ({ logs: [...s.logs, String(err)] }));
+        }
+      },
+
+      async sendPing(deviceId, dst) {
+        try {
+          const res = await client.request({ type: "ping", deviceId, dst });
+          merge(res);
+          await flushTrace();
+        } catch (err) {
+          set((s) => ({ logs: [...s.logs, String(err)] }));
+        }
+      },
+
+      async refreshTrace() {
+        await flushTrace();
+      },
+
+      async clearTrace() {
+        set({ trace: [], tracePending: 0, selectedTrace: null });
+        try {
+          const res = await client.request({ type: "clear-trace" });
+          merge(res);
+        } catch (err) {
+          set((s) => ({ logs: [...s.logs, String(err)] }));
+        }
+      },
+
+      selectTrace(index) {
+        set((s) => ({
+          selectedTrace:
+            index !== null && index >= 0 && index < s.trace.length ? index : null,
+        }));
+      },
+
       loadLab(doc, bindings = []) {
         labRunner = new LabRunner(doc);
         // The runner's init strips `cell`/`rot` (UI placement), so mirror
@@ -512,6 +652,10 @@ export function createTopologyStore(client: SimClient): TopologyStore {
           pendingPort: null,
           cliOutputs: {},
           cliPrompts: {},
+          // The lab boot replaces the engine; its trace starts empty.
+          trace: [],
+          tracePending: 0,
+          selectedTrace: null,
         });
         void queueLabOp(async () => {
           await doBoot((h) => labRunner!.start(h));
@@ -525,8 +669,9 @@ export function createTopologyStore(client: SimClient): TopologyStore {
 
       async resetLab() {
         // Stale verdicts clear at once; the queued reboot re-grades the
-        // restored world right after.
-        set({ labResults: [] });
+        // restored world right after. The reboot also re-inits the engine,
+        // so its trace goes with it.
+        set({ labResults: [], trace: [], tracePending: 0, selectedTrace: null });
         await queueLabOp(async () => {
           await doBoot((h) => labRunner!.reset(h));
           await doRefresh();

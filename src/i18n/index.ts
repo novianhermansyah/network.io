@@ -33,6 +33,7 @@ export const en = {
   "shell.cliConsole": "CLI console",
   "shell.engineLog": "Engine log",
   "shell.lab": "Lab",
+  "shell.packetInspector": "Packet inspector",
 
   "home.greeting": "Welcome back,",
   "home.welcome": "Welcome",
@@ -78,6 +79,22 @@ export const en = {
   "panel.console": "Console",
   "panel.log": "Log",
   "panel.lab": "Lab",
+  "panel.packets": "Packets",
+
+  "packets.title": "Packet inspector",
+  "packets.empty": "No frames yet. Send a packet to watch it travel link by link.",
+  "packets.send": "Send next packet",
+  "packets.ping": "Ping",
+  "packets.pingSource": "Ping source",
+  "packets.pingTarget": "Ping target address",
+  "packets.pingNoHosts": "no host devices yet",
+  "packets.refresh": "Refresh trace",
+  "packets.clear": "Clear trace",
+  "packets.pending": "waiting to run",
+  "packets.frame": "Frame",
+  "packets.none": "No frames captured on this topology.",
+  "packets.stepHint":
+    "Each step runs the next scheduled event, so a single delivery happens at a time. Select a frame to light its link in the scene and minimap.",
 
   "lab.run": "Run",
   "lab.author": "Author",

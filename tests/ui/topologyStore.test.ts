@@ -303,6 +303,89 @@ function unroutableDoc(objectives: LabObjective[]): LabDoc {
   };
 }
 
+describe("topologyStore packet-trace slice", () => {
+  /** Two PCs on a link, IPs configurable through the CLI. */
+  function tracedStore() {
+    const { store, requests } = hostBackedStoreWithRequests();
+    const s = () => store.getState();
+    const pcA = s().addDevice("pc");
+    const pcB = s().addDevice("pc");
+    s().connect({ deviceId: pcA, port: "Eth0" }, { deviceId: pcB, port: "Eth0" });
+    return { store, requests, pcA, pcB };
+  }
+
+  it("cli responses refresh the trace ring", async () => {
+    const { pcA, pcB, store } = tracedStore();
+    const s = () => store.getState();
+    expect(s().trace).toEqual([]);
+
+    await s().sendCli(pcA, "ip address 10.0.0.1 255.255.255.0");
+    await s().sendCli(pcB, "ip address 10.0.0.2 255.255.255.0");
+    await s().sendCli(pcA, "ping 10.0.0.2");
+    // Let the follow-up trace re-read settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(s().trace.length).toBeGreaterThan(0);
+    expect(s().tracePending).toBe(0);
+    for (const e of s().trace) {
+      expect(e.from.deviceId).toBeTruthy();
+      expect(e.to.deviceId).not.toBe(e.from.deviceId);
+    }
+  });
+
+  it("selectTrace sets a valid index and refuses out-of-range ones", async () => {
+    const { pcA, pcB, store } = tracedStore();
+    const s = () => store.getState();
+    await s().sendCli(pcA, "ip address 10.0.0.1 255.255.255.0");
+    await s().sendCli(pcB, "ip address 10.0.0.2 255.255.255.0");
+    await s().sendCli(pcA, "ping 10.0.0.2");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(s().trace.length).toBeGreaterThan(0);
+    s().selectTrace(0);
+    expect(s().selectedTrace).toBe(0);
+
+    s().selectTrace(s().trace.length);
+    expect(s().selectedTrace).toBeNull();
+    s().selectTrace(-1);
+    expect(s().selectedTrace).toBeNull();
+    s().selectTrace(null);
+    expect(s().selectedTrace).toBeNull();
+  });
+
+  it("clearTrace empties the ring and the selection", async () => {
+    const { pcA, pcB, store } = tracedStore();
+    const s = () => store.getState();
+    await s().sendCli(pcA, "ip address 10.0.0.1 255.255.255.0");
+    await s().sendCli(pcB, "ip address 10.0.0.2 255.255.255.0");
+    await s().sendCli(pcA, "ping 10.0.0.2");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    s().selectTrace(0);
+    expect(s().trace.length).toBeGreaterThan(0);
+
+    await s().clearTrace();
+    expect(s().trace).toEqual([]);
+    expect(s().selectedTrace).toBeNull();
+    expect(s().tracePending).toBe(0);
+  });
+
+  it("loading a lab resets the trace to the new world", async () => {
+    const { pcA, pcB, store } = tracedStore();
+    const s = () => store.getState();
+    await s().sendCli(pcA, "ip address 10.0.0.1 255.255.255.0");
+    await s().sendCli(pcB, "ip address 10.0.0.2 255.255.255.0");
+    await s().sendCli(pcA, "ping 10.0.0.2");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(s().trace.length).toBeGreaterThan(0);
+
+    s().loadLab(pcPairDoc([]));
+    // The trace clears synchronously with the lab swap (the boot's own
+    // deliveries land in the NEW ring through the normal re-read).
+    expect(s().trace).toEqual([]);
+    expect(s().selectedTrace).toBeNull();
+  });
+});
+
 describe("topologyStore lab slice", () => {
   it("loadLab stores the doc and refreshLab returns per-objective results", async () => {
     const store = hostBackedStore();

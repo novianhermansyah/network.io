@@ -9,6 +9,18 @@ export const LINK_LATENCY_MS = 1;
 export const MAX_FRAME_HOPS = 32;
 
 /**
+ * A frame-trace hook: when set, every delivery is recorded here so the
+ * UI can build a "send next packet" inspector. Optional and off by
+ * default — the engine stays allocation-free when tracing is off.
+ */
+export type FrameTrace = (
+  from: EndpointRef,
+  to: EndpointRef,
+  frame: EthernetFrame,
+  time: number,
+) => void;
+
+/**
  * Engine services a Link uses to deliver frames. Installed by
  * `SimulationEngine.addLink`; not part of the device-facing API.
  */
@@ -17,6 +29,8 @@ export interface LinkHost {
   schedule(time: number, run: () => void): void;
   deviceFor(ref: EndpointRef): DeviceModel | undefined;
   log(msg: string): void;
+  /** Optional trace hook; the engine installs the FrameTracer here. */
+  trace?: FrameTrace;
 }
 
 /**
@@ -94,6 +108,8 @@ export class Link {
       host.log("frame dropped: hop limit");
       return;
     }
+
+    host.trace?.(from, peer, frame, host.now());
 
     const device = host.deviceFor(peer);
     if (!device) return;

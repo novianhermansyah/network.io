@@ -73,9 +73,21 @@ export function Minimap() {
   const devices = useStore(defaultStore, (s) => s.devices);
   const snapshot = useStore(defaultStore, (s) => s.snapshot);
   const selectedId = useStore(defaultStore, (s) => s.selectedId);
+  const selectedTrace = useStore(defaultStore, (s) => s.selectedTrace);
+  const trace = useStore(defaultStore, (s) => s.trace);
   const select = useStore(defaultStore, (s) => s.select);
 
   const map = logicalMap(devices, selectedId, snapshot);
+
+  // The selected trace delivery's cable, keyed the same way `logicalMap`
+  // keys edges: the two `device/port` strings sorted and joined by `|`.
+  const tracedEdgeId = (() => {
+    const entry = selectedTrace !== null ? trace[selectedTrace] : undefined;
+    if (!entry) return null;
+    const a = `${entry.from.deviceId}/${entry.from.port}`;
+    const b = `${entry.to.deviceId}/${entry.to.port}`;
+    return a < b ? `${a}|${b}` : `${b}|${a}`;
+  })();
 
   if (map.nodes.length === 0) return null;
 
@@ -91,17 +103,20 @@ export function Minimap() {
         style={{ display: "block" }}
       >
         {/* Cables under nodes */}
-        {map.edges.map((e) => (
-          <line
-            key={e.id}
-            x1={e.x1}
-            y1={e.y1}
-            x2={e.x2}
-            y2={e.y2}
-            stroke="var(--border)"
-            strokeWidth={1.5}
-          />
-        ))}
+        {map.edges.map((e) => {
+          const traced = e.id === tracedEdgeId;
+          return (
+            <line
+              key={e.id}
+              x1={e.x1}
+              y1={e.y1}
+              x2={e.x2}
+              y2={e.y2}
+              stroke={traced ? "#22d3ee" : "var(--border)"}
+              strokeWidth={traced ? 3 : 1.5}
+            />
+          );
+        })}
 
         {/* Nodes */}
         {map.nodes.map((n) => (

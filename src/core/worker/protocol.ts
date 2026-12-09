@@ -1,5 +1,8 @@
 import type { SimSnapshot } from "../snapshot";
+import type { TraceEntry } from "../net/trace";
 import type { DeviceKind, EndpointRef } from "../types";
+
+export type { TraceEntry };
 
 /** A device to create: identity plus kind. */
 export interface DeviceSpec {
@@ -43,7 +46,29 @@ export type WorkerRequest =
       dst: string;
       port: number;
     }
+  /**
+   * Schedule a ping from `deviceId` to `dst` WITHOUT advancing the clock.
+   * The engine's queue then holds the deliveries, so the inspector's
+   * "step" can walk the ping link by link. (The CLI `ping` drains the
+   * queue itself; this request is the step-friendly counterpart.)
+   */
+  | { id: number; type: "ping"; deviceId: string; dst: string }
   | { id: number; type: "advance"; ms: number }
+  /**
+   * Run the engine's next scheduled event only — the "send next packet"
+   * step. Advances virtual time by one event so a learner watches a single
+   * delivery happen. Resolves the response's `step` field with the
+   * deliveries that just completed (usually one).
+   */
+  | { id: number; type: "step" }
+  /**
+   * Read the frame trace without advancing the sim: the engine's recorded
+   * link deliveries, most recent `count` (default the whole ring), plus
+   * how many events are still pending (drives "more packets to send").
+   */
+  | { id: number; type: "trace"; count?: number }
+  /** Clear the frame trace ring (the inspector's "clear trace" button). */
+  | { id: number; type: "clear-trace" }
   | { id: number; type: "snapshot" };
 
 /**
@@ -66,6 +91,19 @@ export type WorkerResponse =
         sent: number;
         received: number;
         success: boolean;
+      };
+      /** Set on a successful `step` request: the deliveries it completed. */
+      step?: {
+        /** The virtual time the stepped event fired at. */
+        time: number;
+        /** Deliveries recorded during this step (usually one). */
+        entries: TraceEntry[];
+      };
+      /** Set on a successful `trace` request. */
+      trace?: {
+        entries: TraceEntry[];
+        /** Scheduled events still pending ("more packets to send"). */
+        pending: number;
       };
     }
   | { id: number; ok: false; error: string };

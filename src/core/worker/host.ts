@@ -9,6 +9,7 @@ import { makeSwitchCli } from "../cli/switchCommands";
 import type { CliEngine } from "../cli/engine";
 import { SimulationEngine } from "../engine";
 import { PROBE_TIMEOUT_MS } from "../net/transport";
+import { MAX_TRACE_ENTRIES } from "../net/trace";
 import { snapshot } from "../snapshot";
 import type { EndpointRef } from "../types";
 import { createDevice } from "./factory";
@@ -57,6 +58,8 @@ export class SimHost {
         cliOutput?: string;
         prompt?: string;
         probe?: Extract<WorkerResponse, { ok: true }>["probe"];
+        step?: Extract<WorkerResponse, { ok: true }>["step"];
+        trace?: Extract<WorkerResponse, { ok: true }>["trace"];
       }
     | undefined {
     switch (req.type) {
@@ -100,8 +103,41 @@ export class SimHost {
         const outcome = this.runProbe(req.deviceId, req.proto, req.dst, req.port);
         return { probe: outcome };
       }
+      case "ping": {
+        // Schedule only — no advance — so the queue holds the deliveries
+        // and the packet inspector's step can run them one at a time.
+        const dev = this.devices.get(req.deviceId);
+        if (!dev) throw new Error(`unknown device: ${req.deviceId}`);
+        if (
+          dev.kind !== "pc" &&
+          dev.kind !== "laptop" &&
+          dev.kind !== "server" &&
+          dev.kind !== "router"
+        ) {
+          throw new Error(`device '${req.deviceId}' cannot send pings`);
+        }
+        dev.ping(req.dst);
+        return undefined;
+      }
       case "advance":
         this.engine.advance(req.ms);
+        return undefined;
+      case "step": {
+        // Run exactly one scheduled event; the tracer captured any
+        // deliveries it caused. Slice against the TRACER'S TOTAL, not its
+        // ring size — when the ring is full and evicts during the step, a
+        // size-based slice would return entries the step did not produce.
+        const before = this.engine.trace.total;
+        const ran = this.engine.step();
+        const entries = ran ? this.engine.trace.since(before) : [];
+        return { step: { time: this.engine.now(), entries } };
+      }
+      case "trace": {
+        const entries = this.engine.trace.tail(req.count ?? MAX_TRACE_ENTRIES);
+        return { trace: { entries, pending: this.engine.pendingEvents } };
+      }
+      case "clear-trace":
+        this.engine.trace.clear();
         return undefined;
       case "snapshot":
         return undefined;
